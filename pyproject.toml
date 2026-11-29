@@ -12,6 +12,9 @@ authors = [{ name = "Temilola Olowolayemo" }]
 requires-python = ">=3.10"
 dependencies = ["torch>=2.4", "numpy>=1.24"]
 
+[project.scripts]
+trainfuzz = "trainfuzz.__main__:main"
+
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.7"]
 
