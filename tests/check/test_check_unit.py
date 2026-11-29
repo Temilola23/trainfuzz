@@ -82,6 +82,11 @@ def edit(*pairs):
 
 
 B6 = (("torch.randn(8, 4", "torch.randn(6, 4"), ("torch.randn(8, 2", "torch.randn(6, 2"))
+DROPOUT = ("return nn.Linear(4, 2)", "return nn.Sequential(nn.Linear(4, 2), nn.Dropout(0.5))")
+BN = ("return nn.Linear(4, 2)", "return nn.Sequential(nn.Linear(4, 2), nn.BatchNorm1d(2))")
+SUM = ("F.mse_loss(model(x), y)", "F.mse_loss(model(x), y, reduction='sum')")
+# the loss value is a mean over samples, the gradient is not: the term's gradient scales with the batch
+BATCH_TERM = ("F.mse_loss(model(x), y)", "F.mse_loss(model(x), y) + (model(x).sum() - model(x).sum().detach())")
 
 
 @pytest.mark.parametrize(
@@ -101,9 +106,16 @@ B6 = (("torch.randn(8, 4", "torch.randn(6, 4"), ("torch.randn(8, 2", "torch.rand
         (GOOD, 1, "tp", "needs tp_plan"),
         (GOOD, 3, "fsdp2", "batch size 8 does not divide by the 3"),
         (GOOD, 4, "fsdp2", None),
+        (edit(DROPOUT), 1, "none", "draws random numbers"),
+        (edit(BN), 2, "ddp", r"not a mean over the samples.*BatchNorm \(1\) normalizes over the rank's slice"),
+        (edit(BN), 1, "none", None),
+        (edit(SUM), 4, "fsdp2", "the loss of batch 0 is .*, but the mean of the losses of its 4 slices is"),
+        (edit(SUM), 1, "none", None),
+        (edit(BATCH_TERM), 2, "ddp", "the gradient of weight on batch 0 differs from the mean"),
     ],
     ids=["nondeterministic-init", "nondeterministic-batch", "ragged-batch", "user-code-raises", "batch-6-on-4",
-         "batch-6-on-2", "loss-not-scalar", "frozen", "tp-without-plan", "batch-8-on-3", "ok"],
+         "batch-6-on-2", "loss-not-scalar", "frozen", "tp-without-plan", "batch-8-on-3", "ok", "dropout",
+         "batchnorm-dp2", "batchnorm-dp1", "sum-loss-dp4", "sum-loss-dp1", "whole-batch-term"],
 )  # fmt: skip
 def test_validate(tmp_path, src, dp, par, msg):
     s = load_setup(write(tmp_path, src))
@@ -112,6 +124,13 @@ def test_validate(tmp_path, src, dp, par, msg):
     else:
         with pytest.raises(SetupError, match=msg):
             validate(s, 0, torch.float64, dp, par)
+
+
+def test_validate_names_the_parameters_with_no_gradient(tmp_path):
+    src = edit(("return nn.Linear(4, 2)", "return nn.ModuleDict(dict(a=nn.Linear(4, 2), b=nn.Linear(3, 3)))"),
+               ("model(x)", "model['a'](x)"))  # fmt: skip
+    assert validate(load_setup(write(tmp_path, src)), 0, torch.float64, 2, "ddp") == dict(unused=["b.weight", "b.bias"])
+    assert validate(load_setup(write(tmp_path, GOOD)), 0, torch.float64, 2, "ddp") == dict(unused=[])
 
 
 def test_local_batch_splits_dim0_and_casts_floats_only():

@@ -144,7 +144,8 @@ def test_update_mutation_under_ddp_is_a_rank_divergence():
 )
 def test_detection_threshold_follows_the_tolerance(dtype, eps, caught):
     # f64: rtol 1e-7; f32: rtol 2e-4. A relative change of one rank's gradient shard below rtol is not a difference.
-    r = mutate(f"update:1:{1 + eps}", "--ranks", "4", "--dtype", dtype)
+    # --steps 2: measured at the step of the change; at later steps momentum can amplify one element past rtol
+    r = mutate(f"update:1:{1 + eps}", "--ranks", "4", "--dtype", dtype, "--steps", "2")
     assert r["status"] == ("mismatch" if caught else "match"), r
     if caught:
         d = r["diff"]
@@ -162,13 +163,120 @@ def test_load_mutation(load_par, ranks):
         assert d["ranks"] == [1] and d["ref_label"] == "saved"
 
 
+# completeness: a change in exactly one place of what a step produces is reported there -------------------------
+ONE_PLACE = [
+    # kind, layout, ranks, phase, tensor, how it shows: ranks whose shard differs, or the rank whose full view differs
+    ("buffer", "fsdp2", 4, "param", "stat (buffer)", ("view", 1)),
+    ("buffer", "tp", 2, "param", "stat (buffer)", ("view", 1)),
+    ("exp_avg_sq", "fsdp2", 4, "optim", "fc2.weight (exp_avg_sq)", ("shard", [1])),
+    ("exp_avg_sq", "tp", 2, "optim", "fc2.weight (exp_avg_sq)", ("shard", [1])),
+    ("exp_avg_sq", "ddp", 2, "optim", "fc2.weight (exp_avg_sq)", ("view", 1)),
+    ("step", "fsdp2", 4, "optim", "fc2.weight (step)", ("view", 1)),
+    ("step", "ddp", 2, "optim", "fc2.weight (step)", ("view", 1)),
+    ("lastshard", "fsdp2", 4, "param", "odd.weight", ("shard", [3])),
+    ("frozen", "fsdp2", 4, "param", "pre.scale", ("shard", [1])),
+    ("frozen", "tp", 2, "param", "pre.scale", ("view", 1)),
+    ("unusedgrad", "fsdp2", 2, "grad", "spare.weight", ("note", "present in the sharded run only")),
+    ("unusedgrad", "ddp", 2, "grad", "spare.weight", ("note", "present in the sharded run only")),
+]
+
+
+@pytest.mark.parametrize("kind, par, ranks, phase, tensor, shows", ONE_PLACE, ids=[f"{k[0]}-{k[1]}" for k in ONE_PLACE])
+def test_a_change_in_one_place_is_reported_there(kind, par, ranks, phase, tensor, shows):
+    r = mutate(f"{kind}:1:1.5", "--ranks", str(ranks), par=par)
+    assert r["status"] == "mismatch", r
+    d = r["diff"]
+    assert (d["step"], d["phase"], d["tensor"]) == (1, phase, tensor), d
+    how, want = shows
+    if how == "shard":
+        assert d["ranks"] == want, d
+    elif how == "view":
+        assert d["rank"] == want and "differs from rank 0's" in d["note"], d
+    else:
+        assert want in d["note"], d
+    assert mutate(f"{kind}:1:1", "--ranks", str(ranks), par=par)["status"] == "match"  # the same hook, no change
+
+
+@pytest.mark.parametrize("load_par, ranks", [("fsdp2", "2"), ("tp", "2")])
+def test_optimizer_state_changed_after_a_load_is_reported_in_the_load(load_par, ranks):
+    argv = ["--ranks", "4", "--checkpoint", "1", "--load-parallel", load_par, "--load-ranks", ranks]
+    r = mutate("loadoptim:0:1.5", *argv)
+    d = r["diff"]
+    assert (r["status"], d["step"], d["phase"], d["tensor"]) == ("mismatch", 1, "load", "fc2.weight (momentum_buffer)")
+    assert d["ranks"] == [1] and d["ref_label"] == "saved", d
+
+
 # failures that are not value differences -------------------------------------------------------------------------
+def workers_left():
+    """Rank processes of check still alive in this container."""
+    n = 0
+    for p in os.listdir("/proc"):
+        try:
+            argv = open(f"/proc/{p}/cmdline", "rb").read().split(b"\0") if p.isdigit() else []
+        except OSError:
+            continue
+        n += b"trainfuzz.check.worker" in argv
+    return n
+
+
 def test_a_hang_with_no_error_is_reported_per_rank():
     r = check(os.path.join(ROOT, "tests", "check", "setups", "hang.py"), "--timeout", "30")
     assert r["status"] == "hang" and r["raised"] == []
     w = {x["rank"]: x for x in r["waiting"]}
     assert w[0]["phase"] == "step1:fwd" and "barrier" in w[0]["loc"]
     assert w[1]["phase"] == "step1:fwd"
+    assert workers_left() == 0
+
+
+ONE_RANK = os.path.join(ROOT, "tests", "check", "setups", "one_rank.py")
+
+
+@pytest.mark.parametrize("par", ["fsdp2", "ddp", "tp"])
+def test_one_rank_raising_is_a_hang_that_names_it(par):
+    r = check(ONE_RANK, "--timeout", "60", par=par, env=dict(ONE_RANK="raise"))
+    assert r["status"] == "hang", r
+    assert [(x["rank"], x["phase"], x["msg"]) for x in r["raised"]] == [(1, "step1:fwd", "ValueError: rank 1 only")]
+    assert [x["rank"] for x in r["waiting"]] == [0]
+    assert workers_left() == 0
+
+
+@pytest.mark.parametrize("mode, exit_", [("segv", "SIGSEGV (signal 11)"), ("exit", "exit code 3")])
+@pytest.mark.parametrize("par", ["fsdp2", "ddp"])
+def test_one_rank_dying_is_a_crash_that_names_it(par, mode, exit_):
+    r = check(ONE_RANK, "--timeout", "60", par=par, env=dict(ONE_RANK=mode))
+    assert r["status"] == "crash", r
+    assert [(x["rank"], x["exit"], x["phase"]) for x in r["ranks"] if x["rank"] == 1] == [(1, exit_, "step1:fwd")]
+    assert workers_left() == 0
+
+
+@pytest.mark.parametrize("par", ["fsdp2", "ddp", "none"])
+def test_tied_embeddings_match(par):
+    r = check(os.path.join(ROOT, "tests", "check", "setups", "tied.py"), "--ranks", "2", par=par)
+    assert r["status"] == "match", r
+
+
+@pytest.mark.parametrize("par", ["fsdp2", "ddp"])
+def test_a_model_with_unused_parameters_matches(par):  # mutate.py's spare layer; DDP gets find_unused_parameters
+    r = check(MUTATE, "--ranks", "2", par=par, env=dict(TRAINFUZZ_TEST_MUTATE="none:0:1", SPARE="1"))
+    assert r["status"] == "match", r
+    assert r["counts"]["grads"] == 6  # fc1, fc2 and odd; spare gets none, pre.scale is frozen
+
+
+@ON_2_14
+def test_an_unused_parameter_breaks_the_checkpoint_load():  # examples/repros/dcp/unused_param_optim_state.py
+    env = dict(TRAINFUZZ_TEST_MUTATE="none:0:1", SPARE="1")
+    r = check(MUTATE, "--ranks", "2", "--checkpoint", "1", env=env)
+    assert r["status"] == "error" and r["finished"] == [], r
+    msg = "CheckpointException: RuntimeError: Missing key in checkpoint state_dict: optim.state.spare.weight."
+    assert all(x["phase"] == "load" and x["msg"].startswith(msg) for x in r["raised"]), r
+
+
+def test_dropout_is_a_setup_error_before_any_rank_starts(tmp_path):
+    p = tmp_path / "setup.py"
+    src = open(os.path.join(EX, "mlp.py")).read()
+    p.write_text(src.replace("F.gelu(self.fc1(x))", "F.dropout(F.gelu(self.fc1(x)), 0.1)"))
+    r = check(str(p), "--ranks", "2")
+    assert r["status"] == "setup" and "draws random numbers" in r["msg"], r
 
 
 def test_tp_plan_that_leaves_a_parent_parameter_plain(tmp_path):
