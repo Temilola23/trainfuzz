@@ -197,7 +197,7 @@ def run_check(c, say=print):
                 res["steps"].append(dict(step=s, loss=rank_steps[0]["loss"], ref_loss=ref[s]["loss"]))
                 diff = compare.compare_step(s, ref[s], got, rank_steps, rtol, atol, owners)
                 if diff:
-                    return dict(res, status="mismatch", leg=i, diff=diff)
+                    return dict(res, status="mismatch", leg=i, diff=compare.zero_grad_hint(diff, ref[s], atol))
                 prev_state = got["state"]
         return res
     finally:

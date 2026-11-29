@@ -143,6 +143,25 @@ def compare_step(step, ref, got, rank_steps, rtol, atol, owners):
     return None
 
 
+def zero_grad_hint(d, rec, atol):
+    """A parameter or optimizer-state difference on a parameter whose single-process gradient is zero up to rounding
+    (attention key biases, for one): Adam-style optimizers divide by the gradient's own size and turn that noise
+    into full-size updates. The verdict stands; the note says how to tell rounding from a bug."""
+    if d["phase"] not in ("param", "optim") or "key" not in d:
+        return d
+    name = d["key"].split(":")[1]
+    g = rec["grads"].get(name)
+    if g is None or not g.numel() or g.abs().max().item() > atol:
+        return d
+    m = g.abs().max().item()
+    note = (
+        f"the single-process gradient of {name} is zero up to rounding (max |grad| {m:.2g}, below atol {atol:g}); "
+        "optimizers that normalize by the gradient, such as Adam, scale such noise up to a full update. "
+        "Run with --dtype f64 to tell rounding from a bug"
+    )
+    return dict(d, note=(d["note"] + "; " if d.get("note") else "") + note)
+
+
 def counts(rec):
     """What one step compares, for the summary line."""
     st = rec["state"]

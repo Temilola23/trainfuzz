@@ -259,6 +259,19 @@ def test_compare_step_cross_rank_views():
     assert (d["phase"], d["rank"]) == ("clip", 1)
 
 
+def test_zero_gradient_hint_keeps_the_verdict():
+    ref = ref_step()
+    got = clone(ref)
+    got["state"]["p:fc2.bias"] += 1e-3
+    d = compare.compare_step(0, ref, got, [summary(ref)], 1e-7, 1e-9, {})
+    assert compare.zero_grad_hint(d, ref, 1e-9) == d  # an ordinary gradient: no note
+    ref["grads"]["fc2.bias"] = torch.full_like(ref["grads"]["fc2.bias"], 1e-12)
+    h = compare.zero_grad_hint(d, ref, 1e-9)
+    assert h["tensor"] == "fc2.bias" and "zero up to rounding" in h["note"] and "--dtype f64" in h["note"]
+    g = dict(d, phase="grad")
+    assert compare.zero_grad_hint(g, ref, 1e-9) == g  # only parameter and optimizer-state differences
+
+
 def test_tensor_names():
     assert compare.tensor_name("g:blocks.0.attn.q.weight") == "blocks.0.attn.q.weight"
     assert compare.tensor_name("o:fc1.weight:exp_avg_sq") == "fc1.weight (exp_avg_sq)"
