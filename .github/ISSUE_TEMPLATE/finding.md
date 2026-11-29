@@ -11,7 +11,7 @@ labels: finding
 
 ## Minimal repro
 
-<!-- Plain PyTorch, no distfuzz imports. Say how to launch it (torchrun, mp.spawn) and the world size. -->
+<!-- Plain PyTorch, no trainfuzz imports. Say how to launch it (torchrun, mp.spawn) and the world size. -->
 
 ```python
 ```

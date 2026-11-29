@@ -6,8 +6,8 @@ import random
 
 import pytest
 
-from distfuzz.dcp import known
-from distfuzz.dcp.train_gen import MULTI, TrainGen, is_pp, pp_units_of
+from trainfuzz.dcp import known
+from trainfuzz.dcp.train_gen import MULTI, TrainGen, is_pp, pp_units_of
 
 
 def gen(n, seed=0):
@@ -76,7 +76,7 @@ def test_titan_api_pairs_and_named_optimizer():
 
 def test_pp_split_and_stage_ids():
     torch = pytest.importorskip("torch")  # noqa: F841
-    from distfuzz.dcp.runtime import pp_split, pp_stage_ids
+    from trainfuzz.dcp.runtime import pp_split, pp_stage_ids
 
     scn = dict(model=dict(kind="tok", blocks=[{}] * 5))
     sp = pp_split(scn, 4)
@@ -111,7 +111,7 @@ def test_cuda_generates_no_async_saves():
 def test_float8_needs_compute_capability_8_9_on_cuda(monkeypatch, cc, ok):
     import torch
 
-    from distfuzz.dcp import train_gen
+    from trainfuzz.dcp import train_gen
 
     monkeypatch.setattr(train_gen, "HAVE_AO", True)
     monkeypatch.setattr(torch.cuda, "get_device_capability", lambda *a: cc)

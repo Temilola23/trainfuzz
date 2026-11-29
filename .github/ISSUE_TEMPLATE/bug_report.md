@@ -1,5 +1,5 @@
 ---
-name: Bug report (in distfuzz)
+name: Bug report (in trainfuzz)
 about: The fuzzer, oracle or tooling misbehaves
 title: "[Bug] "
 labels: bug
@@ -18,6 +18,6 @@ labels: bug
 
 ## Environment
 
-- distfuzz commit:
+- trainfuzz commit:
 - torch version (`python -c "import torch; print(torch.__version__)"`):
 - Host or Docker image:

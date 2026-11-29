@@ -2,8 +2,8 @@ import ast
 import json
 import os
 
-from distfuzz.repro import extract, gen_distfuzz, gen_dtensor, pipeline
-from distfuzz.repro.report import normalize_text, op_of, parse
+from trainfuzz.repro import extract, gen_dtensor, gen_trainfuzz, pipeline
+from trainfuzz.repro.report import normalize_text, op_of, parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXAMPLES = os.path.join(HERE, "..", "..", "examples")
@@ -104,18 +104,18 @@ def test_dtensor_codegen_partial_inputs():
     assert _no_fuzzer_imports(f.script)
 
 
-def test_distfuzz_codegen_standalone():
+def test_trainfuzz_codegen_standalone():
     f = extract.load(GLOO)
     assert f.fuzzer == "collectives" and _no_fuzzer_imports(f.script)
     compile(f.script, "repro.py", "exec")
     assert "'noncontig'" in f.script and "EXPECTED = {" in f.script
 
 
-def test_distfuzz_minimize_units():
+def test_trainfuzz_minimize_units():
     rec = json.load(open(GLOO))
-    small = gen_distfuzz.with_units(rec, {3, 4})
+    small = gen_trainfuzz.with_units(rec, {3, 4})
     assert [c["op"] for c in small["prog"]["calls"]] == ["tensor", "all_reduce"]
-    compile(gen_distfuzz.generate(small), "r.py", "exec")
+    compile(gen_trainfuzz.generate(small), "r.py", "exec")
 
 
 def test_dtensor_is_valid():

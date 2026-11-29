@@ -27,8 +27,8 @@ Rank 0 is still inside `set_state_dict`, in a broadcast. Rank 1 has already retu
 ## 2. Minimize it
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g -e DCP_PG_TIMEOUT=600 -v "$PWD/runs:/src/runs" distfuzz:cpu \
-  python -m distfuzz.dcp minimize runs/train/findings.jsonl runs/train-min "HANG|load|tp|"
+docker run --rm --memory 3g --cpus 4 --shm-size 1g -e DCP_PG_TIMEOUT=600 -v "$PWD/runs:/src/runs" trainfuzz:cpu \
+  python -m trainfuzz.dcp minimize runs/train/findings.jsonl runs/train-min "HANG|load|tp|"
 ```
 
 ```
@@ -49,22 +49,22 @@ Save an embedding and a head from one rank, then load the checkpoint as a full s
 
 ## 3. Run the standalone script
 
-The script that `minimize` wrote has the harness inlined and no distfuzz imports:
+The script that `minimize` wrote has the harness inlined and no trainfuzz imports:
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" distfuzz:cpu \
+docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" trainfuzz:cpu \
   bash -c 'cd /tmp && python /src/runs/train-min/TRAIN_HANG_load_tp_load_sd_full_bcast_c10d_logger_py_wrapper_distribut_2.py'
 ```
 
 ```
-DISTFUZZ_PHASE rank=0 phase=save
-DISTFUZZ_PHASE rank=0 phase=post_save_barrier
+TRAINFUZZ_PHASE rank=0 phase=save
+TRAINFUZZ_PHASE rank=0 phase=post_save_barrier
 segment 0: w=1 par=ddp steps=0 -> ok
-DISTFUZZ_PHASE rank=1 phase=build
-DISTFUZZ_PHASE rank=0 phase=build
-DISTFUZZ_PHASE rank=0 phase=load
-DISTFUZZ_PHASE rank=1 phase=load
-DISTFUZZ_ERR rank=0 phase=load msg=RuntimeError: [PATH:N] Timed out waiting Nms for send operation to complete
+TRAINFUZZ_PHASE rank=1 phase=build
+TRAINFUZZ_PHASE rank=0 phase=build
+TRAINFUZZ_PHASE rank=0 phase=load
+TRAINFUZZ_PHASE rank=1 phase=load
+TRAINFUZZ_ERR rank=0 phase=load msg=RuntimeError: [PATH:N] Timed out waiting Nms for send operation to complete
 segment 1: w=2 par=tp steps=0 -> [('FATAL', None, 'Traceback (most recent call last): ...
 ```
 
@@ -75,7 +75,7 @@ Rank 0 times out sending the broadcast after the script's 30-second Gloo timeout
 `examples/repros/dcp/bcast_no_optim_state.py` is the same bug in 40 lines with nothing but `nn.Linear`, `fully_shard` and SGD. Run it with a time limit, because it hangs:
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g distfuzz:cpu \
+docker run --rm --memory 3g --cpus 4 --shm-size 1g trainfuzz:cpu \
   bash -c 'timeout 90 python examples/repros/dcp/bcast_no_optim_state.py 2 0.9 1; echo "exit $?"'
 ```
 
@@ -93,7 +93,7 @@ RuntimeError: Detected mismatch between collectives on ranks. Rank 1 is running 
 Passing the same data through the two single-purpose calls, `set_model_state_dict` and then `set_optimizer_state_dict`, works:
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g -e SPLIT=1 distfuzz:cpu \
+docker run --rm --memory 3g --cpus 4 --shm-size 1g -e SPLIT=1 trainfuzz:cpu \
   python examples/repros/dcp/bcast_no_optim_state.py 2 0.9 1
 ```
 

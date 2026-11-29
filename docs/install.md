@@ -1,6 +1,6 @@
 # Install
 
-distfuzz has two parts. The fuzzers start several PyTorch ranks and run inside a Docker image. The host tools (`distfuzz.repro`, unit tests, lint) run in an ordinary Python environment and start containers when they need ranks.
+trainfuzz has two parts. The fuzzers start several PyTorch ranks and run inside a Docker image. The host tools (`trainfuzz.repro`, unit tests, lint) run in an ordinary Python environment and start containers when they need ranks.
 
 ## Requirements
 
@@ -11,16 +11,16 @@ distfuzz has two parts. The fuzzers start several PyTorch ranks and run inside a
 ## Quick install
 
 ```bash
-git clone https://github.com/Temilola23/distfuzz.git && cd distfuzz
-make docker                 # builds distfuzz:cpu: Python 3.12, torch 2.14.0 CPU, distfuzz
+git clone https://github.com/Temilola23/trainfuzz.git && cd trainfuzz
+make docker                 # builds trainfuzz:cpu: Python 3.12, torch 2.14.0 CPU, trainfuzz
 pip install -e ".[dev]"     # host tools; install torch first if your environment has none
 ```
 
 `make docker` takes a few minutes the first time. Check it with a 30-second run:
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g distfuzz:cpu \
-  python -m distfuzz.collectives fuzz --mode random --minutes 0.5 --out /tmp/smoke
+docker run --rm --memory 3g --cpus 4 --shm-size 1g trainfuzz:cpu \
+  python -m trainfuzz.collectives fuzz --mode random --minutes 0.5 --out /tmp/smoke
 ```
 
 The last line is a JSON summary with `"execs"` above zero.
@@ -37,32 +37,32 @@ Keep `--shm-size 1g`. Ranks pass tensors through shared memory, and Docker's def
 
 | Image | Build | Use |
 |---|---|---|
-| `distfuzz:cpu` | `make docker` | Everything on CPU with torch 2.14.0. |
-| `distfuzz:cpu-cc` | `docker build -f docker/Dockerfile.cc --build-arg BASE=distfuzz:cpu -t distfuzz:cpu-cc docker` | Adds `g++` so `torch.compile(backend="inductor")` works on CPU. Needed for `distfuzz.compile` with inductor and for the compile axis of the training profile. |
-| nightly | `docker build --build-arg TORCH_SPEC=torch --build-arg TORCH_INDEX=https://download.pytorch.org/whl/nightly/cpu -t distfuzz:nightly .` | Test a nightly build of PyTorch. |
-| another release | `docker build --build-arg TORCH_SPEC=torch==2.10.0 -t distfuzz:2.10 .` | Test the release you run in production. |
-| `distfuzz:cov` | `docker build -f docker/Dockerfile.cov -t distfuzz:cov .` | PyTorch built from source with C++ edge coverage in Gloo and c10d. Needs about 20 GB of memory and 1 to 2 hours. |
+| `trainfuzz:cpu` | `make docker` | Everything on CPU with torch 2.14.0. |
+| `trainfuzz:cpu-cc` | `docker build -f docker/Dockerfile.cc --build-arg BASE=trainfuzz:cpu -t trainfuzz:cpu-cc docker` | Adds `g++` so `torch.compile(backend="inductor")` works on CPU. Needed for `trainfuzz.compile` with inductor and for the compile axis of the training profile. |
+| nightly | `docker build --build-arg TORCH_SPEC=torch --build-arg TORCH_INDEX=https://download.pytorch.org/whl/nightly/cpu -t trainfuzz:nightly .` | Test a nightly build of PyTorch. |
+| another release | `docker build --build-arg TORCH_SPEC=torch==2.10.0 -t trainfuzz:2.10 .` | Test the release you run in production. |
+| `trainfuzz:cov` | `docker build -f docker/Dockerfile.cov -t trainfuzz:cov .` | PyTorch built from source with C++ edge coverage in Gloo and c10d. Needs about 20 GB of memory and 1 to 2 hours. |
 
 ## Working inside the container
 
-`make docker-shell` opens a shell in `distfuzz:cpu` with `./runs` mounted at `/src/runs`, so results survive the container:
+`make docker-shell` opens a shell in `trainfuzz:cpu` with `./runs` mounted at `/src/runs`, so results survive the container:
 
 ```bash
 make docker-shell
 # inside
-python -m distfuzz.collectives fuzz --mode random --minutes 5 --out runs/collectives
+python -m trainfuzz.collectives fuzz --mode random --minutes 5 --out runs/collectives
 ```
 
 To run one command without a shell, use the same mount:
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" distfuzz:cpu \
-  python -m distfuzz.dtensor fuzz --minutes 5 --out runs/dtensor
+docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" trainfuzz:cpu \
+  python -m trainfuzz.dtensor fuzz --minutes 5 --out runs/dtensor
 ```
 
 ## Checking the install
 
 ```bash
 make check          # host: ruff, mypy, unit tests (multi-rank tests are skipped)
-make docker-test    # multi-rank tests inside distfuzz:cpu, about 10 minutes on 4 CPUs
+make docker-test    # multi-rank tests inside trainfuzz:cpu, about 10 minutes on 4 CPUs
 ```

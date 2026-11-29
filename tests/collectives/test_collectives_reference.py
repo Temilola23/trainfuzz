@@ -5,11 +5,11 @@ import random
 import pytest
 import torch
 
-from distfuzz.collectives import oracle
-from distfuzz.collectives import prog as P
-from distfuzz.collectives import tensors as T_
-from distfuzz.collectives.reference import Val, op_ok, reduce_vals, run_reference
-from distfuzz.collectives.semantics import salt
+from trainfuzz.collectives import oracle
+from trainfuzz.collectives import prog as P
+from trainfuzz.collectives import tensors as T_
+from trainfuzz.collectives.reference import Val, op_ok, reduce_vals, run_reference
+from trainfuzz.collectives.semantics import salt
 
 
 def T(dtype="float32", shape=(2,), layout="contig", seed=1, kind="int"):
@@ -275,7 +275,7 @@ def test_O3_crash_signature_depends_on_logdir():
     never equals the recorded one -> CRASH findings can neither be minimized nor confirmed by the repro."""
     import inspect
 
-    from distfuzz.collectives import minimize as M
+    from trainfuzz.collectives import minimize as M
 
     p = {"world": 4, "calls": []}
     with_log = oracle.classify(

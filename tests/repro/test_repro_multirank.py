@@ -4,8 +4,8 @@ import sys
 
 import pytest
 
-from distfuzz.repro import extract
-from distfuzz.repro.report import parse
+from trainfuzz.repro import extract
+from trainfuzz.repro.report import parse
 
 pytestmark = pytest.mark.multirank
 

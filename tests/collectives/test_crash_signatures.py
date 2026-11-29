@@ -2,8 +2,8 @@
 
 import pytest
 
-from distfuzz.collectives import oracle
-from distfuzz.collectives.executor import MARK, Session
+from trainfuzz.collectives import oracle
+from trainfuzz.collectives.executor import MARK, Session
 
 EMPTY = {"world": 4, "calls": []}
 

@@ -1,6 +1,6 @@
-# distfuzz
+# trainfuzz
 
-distfuzz checks whether PyTorch's distributed stack computes the same thing as a single process. It generates distributed programs and whole training runs (FSDP2, tensor and pipeline parallel, HSDP, DDP, expert parallel, distributed checkpoints, `torch.compile`), runs each one on several ranks, and compares every value, gradient and checkpoint with the same computation on one process. When they differ, it shrinks the case to a few lines and writes a standalone PyTorch script.
+trainfuzz checks whether PyTorch's distributed stack computes the same thing as a single process. It generates distributed programs and whole training runs (FSDP2, tensor and pipeline parallel, HSDP, DDP, expert parallel, distributed checkpoints, `torch.compile`), runs each one on several ranks, and compares every value, gradient and checkpoint with the same computation on one process. When they differ, it shrinks the case to a few lines and writes a standalone PyTorch script.
 
 It has found 44 verified bugs in PyTorch 2.14.0. For 34 of them a search of the PyTorch tracker found no earlier report, and 22 return a wrong value with no error on any rank.
 
@@ -28,7 +28,7 @@ The full script is `examples/repros/dtensor/mse_loss_grad.py`. Nothing raises an
 | Page | For |
 |---|---|
 | [Install](install.md) | Docker image, host tools, images for other PyTorch releases |
-| [Quickstart](quickstart.md) | the two ways to use distfuzz, in a few commands each |
+| [Quickstart](quickstart.md) | the two ways to use trainfuzz, in a few commands each |
 | [Reading the output](output.md) | progress lines, finding kinds, signatures, output folders, bundles |
 | [Worked examples](examples/index.md) | five end-to-end runs with real output |
 | [Bugs found](bugs.md) | all 44 entries with causes, upstream status and repro scripts |

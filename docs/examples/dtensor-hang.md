@@ -7,8 +7,8 @@ Time: about 15 minutes, most of it minimization. Output below is from a fresh ru
 ## 1. Run a campaign
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" distfuzz:cpu \
-  python -m distfuzz.dtensor fuzz --mode guided --world 4 --minutes 5 --seed 3 --out runs/dtensor
+docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" trainfuzz:cpu \
+  python -m trainfuzz.dtensor fuzz --mode guided --world 4 --minutes 5 --seed 3 --out runs/dtensor
 ```
 
 The DTensor fuzzer prints each new signature as it appears, and a JSON statistics line every 30 seconds:
@@ -58,8 +58,8 @@ The last hang reads differently. `HANG|collective|wait_tensor|ranks-missing:[0, 
 ## 3. Minimize the hang
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" distfuzz:cpu \
-  python -m distfuzz.dtensor minimize runs/dtensor/findings.jsonl --sig-substr view_groups --out runs/dtensor-repros
+docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" trainfuzz:cpu \
+  python -m trainfuzz.dtensor minimize runs/dtensor/findings.jsonl --sig-substr view_groups --out runs/dtensor-repros
 ```
 
 The minimizer keeps the signature fixed, including the branch, and prints one JSON line per finding (abridged):
@@ -75,7 +75,7 @@ The minimizer keeps the signature fixed, including the branch, and prints one JS
 The second one went from 19 steps to 5. An embedding lookup with an empty index tensor gives a DTensor of shape `(0, 2)`, and flattening it never returns. Each minimized program is also written as a standalone script (`runs/dtensor-repros/HANG_cpu_view_ops_py_view_groups_dst_exhausted_92.py`) that compares the DTensor run with plain tensors. It imports only torch. Run it with a time limit, since it hangs:
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" distfuzz:cpu \
+docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" trainfuzz:cpu \
   bash -c 'timeout 25 python runs/dtensor-repros/HANG_cpu_view_ops_py_view_groups_dst_exhausted_92.py; echo "exit $?"'
 ```
 
@@ -90,7 +90,7 @@ Exit code 124 is `timeout` killing it after 25 seconds with no output.
 `examples/repros/dtensor/cases.py flatten_zero_size` builds a zero-size DTensor directly and dumps every rank's stack after 20 seconds:
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g distfuzz:cpu \
+docker run --rm --memory 3g --cpus 4 --shm-size 1g trainfuzz:cpu \
   python examples/repros/dtensor/cases.py flatten_zero_size
 ```
 

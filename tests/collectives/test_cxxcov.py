@@ -7,8 +7,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from distfuzz.collectives import cxxcov
-from distfuzz.collectives.executor import signals
+from trainfuzz.collectives import cxxcov
+from trainfuzz.collectives.executor import signals
 
 SRC = Path(__file__).resolve().parents[2] / "docker" / "cov" / "dfcov.c"
 CC = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")

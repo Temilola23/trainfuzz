@@ -2,9 +2,9 @@ import time
 
 import pytest
 
-from distfuzz.dtensor.fuzz import signature
-from distfuzz.dtensor.hang import hang_finding
-from distfuzz.dtensor.world import World
+from trainfuzz.dtensor.fuzz import signature
+from trainfuzz.dtensor.hang import hang_finding
+from trainfuzz.dtensor.world import World
 
 pytestmark = pytest.mark.multirank
 

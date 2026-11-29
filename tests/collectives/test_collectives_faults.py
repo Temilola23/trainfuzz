@@ -5,10 +5,10 @@ import time
 import pytest
 import torch
 
-from distfuzz.collectives import oracle
-from distfuzz.collectives import prog as P
-from distfuzz.collectives.desc import FAULT_OPS
-from distfuzz.collectives.reference import run_reference
+from trainfuzz.collectives import oracle
+from trainfuzz.collectives import prog as P
+from trainfuzz.collectives.desc import FAULT_OPS
+from trainfuzz.collectives.reference import run_reference
 
 
 def T(dtype="float32", shape=(2,), layout="contig", seed=1, kind="int"):
@@ -120,7 +120,7 @@ def test_crash_without_crash_rank_is_still_a_crash():
 
 @pytest.mark.multirank
 def test_inflight_set_aborts_the_process():
-    from distfuzz.collectives.executor import Session
+    from trainfuzz.collectives.executor import Session
 
     # One in-flight set_ aborts a rank only now and then, so each program repeats it 40 times.
     calls = []

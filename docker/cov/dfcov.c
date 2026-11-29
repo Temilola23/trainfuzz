@@ -1,4 +1,4 @@
-/* SanitizerCoverage runtime for distfuzz.
+/* SanitizerCoverage runtime for trainfuzz.
  *
  * Code compiled with -fsanitize-coverage=trace-pc-guard calls these hooks. Every instrumented edge gets a
  * guard number at load time; each execution of the edge bumps its counter in `dfcov_map`, saturating at 255.

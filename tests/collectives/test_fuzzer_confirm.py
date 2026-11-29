@@ -5,9 +5,9 @@ import time
 
 import pytest
 
-from distfuzz.collectives import fuzzer as fuzzer_mod
-from distfuzz.collectives.executor import Session
-from distfuzz.collectives.fuzzer import Fuzzer
+from trainfuzz.collectives import fuzzer as fuzzer_mod
+from trainfuzz.collectives.executor import Session
+from trainfuzz.collectives.fuzzer import Fuzzer
 
 A, B = "VALID_ERROR|all_reduce|RuntimeError|Timed out", "WRONG_RESULT|broadcast|float32"
 PROG = {"world": 4, "calls": []}

@@ -1,8 +1,8 @@
-# distfuzz
+# trainfuzz
 
-distfuzz checks whether PyTorch's distributed stack computes the same thing as a single process. You give it a PyTorch build; it generates distributed programs and whole training runs (FSDP2, tensor and pipeline parallel, HSDP, DDP, expert parallel, distributed checkpoints, `torch.compile`), runs each one on several ranks, and compares every value, gradient and checkpoint with the same computation on one process. When they differ, it shrinks the case to a few lines and writes a standalone PyTorch script you can run, share or attach to a bug report. So far it has found 44 verified bugs in PyTorch 2.14.0; for 34 of them a search of the PyTorch tracker found no earlier report.
+trainfuzz checks whether PyTorch's distributed stack computes the same thing as a single process. You give it a PyTorch build; it generates distributed programs and whole training runs (FSDP2, tensor and pipeline parallel, HSDP, DDP, expert parallel, distributed checkpoints, `torch.compile`), runs each one on several ranks, and compares every value, gradient and checkpoint with the same computation on one process. When they differ, it shrinks the case to a few lines and writes a standalone PyTorch script you can run, share or attach to a bug report. So far it has found 44 verified bugs in PyTorch 2.14.0; for 34 of them a search of the PyTorch tracker found no earlier report.
 
-Documentation: [temilola23.github.io/distfuzz](https://temilola23.github.io/distfuzz/) (the same pages are in [`docs/`](docs/)).
+Documentation: [temilola23.github.io/trainfuzz](https://temilola23.github.io/trainfuzz/) (the same pages are in [`docs/`](docs/)). Until November 2026 the project was called distfuzz; old links redirect here.
 
 ## Why
 
@@ -22,15 +22,15 @@ loss   6.5 6.5
 grad   [-3.0, 2.0] [-6.0, 4.0]
 ```
 
-The first value on each line is from one process, the second from the sharded run. The gradient is multiplied by the world size, on torch 2.14.0 and on the November 2026 nightly, with no error or warning. distfuzz found it by comparing every gradient with a single-process run.
+The first value on each line is from one process, the second from the sharded run. The gradient is multiplied by the world size, on torch 2.14.0 and on the November 2026 nightly, with no error or warning. trainfuzz found it by comparing every gradient with a single-process run.
 
 ## Install
 
 Multi-rank runs happen inside Docker, because the fuzzers make ranks crash and hang on purpose. You need Docker with 4 CPUs and 4 GB of memory, and Python 3.10 or newer for the host tools.
 
 ```bash
-git clone https://github.com/Temilola23/distfuzz.git && cd distfuzz
-make docker              # image distfuzz:cpu: Python 3.12, torch 2.14.0 CPU, distfuzz
+git clone https://github.com/Temilola23/trainfuzz.git && cd trainfuzz
+make docker              # image trainfuzz:cpu: Python 3.12, torch 2.14.0 CPU, trainfuzz
 pip install -e ".[dev]"  # host tools: repro bundles, tests, lint
 ```
 
@@ -41,9 +41,9 @@ pip install -e ".[dev]"  # host tools: repro bundles, tests, lint
 The training profile generates training runs from templates copied from torchtitan, torchtune, Hugging Face, accelerate and Lightning, and checks each step against a single process: loss, gradient norm, parameters, optimizer state, and checkpoints reloaded under a different layout.
 
 ```bash
-docker build --build-arg TORCH_SPEC=torch==2.14.0 -t distfuzz:mine .   # the release you train on
-docker run --rm --memory 3g --cpus 4 --shm-size 1g -e DCP_PG_TIMEOUT=600 -v "$PWD/runs:/src/runs" distfuzz:mine \
-  python -m distfuzz.dcp fuzz --profile train --minutes 10 --timeout 30 --out runs/train
+docker build --build-arg TORCH_SPEC=torch==2.14.0 -t trainfuzz:mine .   # the release you train on
+docker run --rm --memory 3g --cpus 4 --shm-size 1g -e DCP_PG_TIMEOUT=600 -v "$PWD/runs:/src/runs" trainfuzz:mine \
+  python -m trainfuzz.dcp fuzz --profile train --minutes 10 --timeout 30 --out runs/train
 ```
 
 ```
@@ -56,8 +56,8 @@ The first line says: with FSDP2 and `clip_grad_norm_(norm_type=inf)`, a rank tha
 To check one configuration, take a scenario from `runs/train/findings.jsonl`, edit it to match your setup (world size, parallelism, optimizer, clip norm, checkpoint load mode), and replay it:
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" distfuzz:mine \
-  python -m distfuzz.dcp run runs/mine.json      # exit 0: every step matched one process
+docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" trainfuzz:mine \
+  python -m trainfuzz.dcp run runs/mine.json      # exit 0: every step matched one process
 ```
 
 [Worked example: training profile and clipping](docs/examples/training-clip-inf.md).
@@ -67,22 +67,22 @@ docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" dist
 For PyTorch contributors and anyone who wants to test one layer at a time:
 
 ```bash
-docker run --rm -it --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" distfuzz:cpu bash
+docker run --rm -it --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" trainfuzz:cpu bash
 
-python -m distfuzz.collectives fuzz --mode random --minutes 5 --out runs/collectives   # c10d on Gloo
-python -m distfuzz.collectives minimize runs/collectives/findings/<id>.json
-python -m distfuzz.dtensor fuzz --world 4 --minutes 5 --out runs/dtensor                # DTensor ops
-python -m distfuzz.dcp fuzz --minutes 5 --out runs/dcp                                  # checkpoint save/load
+python -m trainfuzz.collectives fuzz --mode random --minutes 5 --out runs/collectives   # c10d on Gloo
+python -m trainfuzz.collectives minimize runs/collectives/findings/<id>.json
+python -m trainfuzz.dtensor fuzz --world 4 --minutes 5 --out runs/dtensor                # DTensor ops
+python -m trainfuzz.dcp fuzz --minutes 5 --out runs/dcp                                  # checkpoint save/load
 ```
 
 On the host, turn a finding into a plain PyTorch script and check how reliably it fails:
 
 ```bash
-python -m distfuzz.repro images --only 2.14.0
-python -m distfuzz.repro bundle runs/collectives/findings/<id>.json --name my-bug --n 5 --no-bisect
+python -m trainfuzz.repro images --only 2.14.0
+python -m trainfuzz.repro bundle runs/collectives/findings/<id>.json --name my-bug --n 5 --no-bisect
 ```
 
-`torch.compile` fuzzing (`distfuzz.compile`) and fault injection (`--fault`) are in the [Quickstart](docs/quickstart.md).
+`torch.compile` fuzzing (`trainfuzz.compile`) and fault injection (`--fault`) are in the [Quickstart](docs/quickstart.md).
 
 ## Reading the output
 
@@ -127,7 +127,7 @@ The outputs in the examples come from real runs.
 
 ## GPUs
 
-The collectives fuzzer runs on NCCL (`--backend nccl`), and the DTensor and training fuzzers run their ranks on CUDA (`--device cuda`), one GPU per rank, with a CPU reference. [`examples/kaggle/distfuzz_two_gpus.ipynb`](examples/kaggle/distfuzz_two_gpus.ipynb) runs all three on a free Kaggle 2 x T4 notebook; [Two GPUs on Kaggle](docs/examples/kaggle-two-gpus.md) explains the settings and the results of a recorded run.
+The collectives fuzzer runs on NCCL (`--backend nccl`), and the DTensor and training fuzzers run their ranks on CUDA (`--device cuda`), one GPU per rank, with a CPU reference. [`examples/kaggle/trainfuzz_two_gpus.ipynb`](examples/kaggle/trainfuzz_two_gpus.ipynb) runs all three on a free Kaggle 2 x T4 notebook; [Two GPUs on Kaggle](docs/examples/kaggle-two-gpus.md) explains the settings and the results of a recorded run.
 
 ## How it works
 
@@ -139,4 +139,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/PR_GUIDE.md](docs/PR_GUIDE.md).
 
 ## License
 
-All rights reserved. No use, copying, modification or distribution without written permission; see [LICENSE](LICENSE).
+Apache License 2.0; see [LICENSE](LICENSE). [NOTICE](NOTICE) lists the projects whose training setups trainfuzz models (torchtitan, torchtune, accelerate, transformers).

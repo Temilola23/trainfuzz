@@ -9,8 +9,8 @@ import torch
 import torch.distributed as dist
 import torch.multiprocessing as mp
 
-from distfuzz.dtensor.fuzz import signature
-from distfuzz.dtensor.world import World
+from trainfuzz.dtensor.fuzz import signature
+from trainfuzz.dtensor.world import World
 
 pytestmark = pytest.mark.multirank
 
@@ -54,7 +54,7 @@ def _entry(rank, fn, out, args, port):
 
 
 def _mk_all(rank, mesh, mesh2):
-    from distfuzz.dtensor.runtime import Ctx, compare, gen_full, make_env
+    from trainfuzz.dtensor.runtime import Ctx, compare, gen_full, make_env
 
     bad = []
     for dtype in ("f32", "f64", "bf16", "f16", "i64", "i32"):
@@ -84,7 +84,7 @@ def test_mk_partial_and_shard_construction_exact():
 def _r_alias(rank, mesh, mesh2):
     from torch.distributed.tensor import Replicate, Shard, distribute_tensor
 
-    from distfuzz.dtensor.runtime import Ctx, make_env
+    from trainfuzz.dtensor.runtime import Ctx, make_env
 
     env = make_env(Ctx("dist", mesh, []))
     res = []

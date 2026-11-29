@@ -1,10 +1,10 @@
-"""C++ coverage from real Gloo ranks. Runs only in the distfuzz:cov image (docker/Dockerfile.cov)."""
+"""C++ coverage from real Gloo ranks. Runs only in the trainfuzz:cov image (docker/Dockerfile.cov)."""
 
 import pytest
 import torch  # noqa: F401  (loads the instrumented libraries before the availability check)
 
-from distfuzz.collectives import cxxcov
-from distfuzz.collectives.executor import Session
+from trainfuzz.collectives import cxxcov
+from trainfuzz.collectives.executor import Session
 
 pytestmark = [
     pytest.mark.multirank,

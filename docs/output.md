@@ -55,7 +55,7 @@ The signature's second field for `CRASH`, `HANG` and `GUARD` is the reference mo
 | Path | Contents |
 |---|---|
 | `findings/<id>.json` | one file per signature: kind, signature, the program, per-rank evidence |
-| `findings/<id>.min.json`, `findings/<id>_repro.py` | written by `minimize`: the shrunk program and a script that replays it through distfuzz |
+| `findings/<id>.min.json`, `findings/<id>_repro.py` | written by `minimize`: the shrunk program and a script that replays it through trainfuzz |
 | `summary.json` | final statistics and every signature with its count, first time and finding id |
 | `stats.jsonl` | one progress snapshot per line, for plotting |
 | `corpus/` | programs that reached new coverage; guided mode mutates them |
@@ -150,7 +150,7 @@ Training signatures read `TRAIN|KIND|PHASE|AXES...|MESSAGE`. The phase is where 
 | `stats.jsonl`, `summary.json` | statistics, counts per signature, Python lines covered |
 | `logs/w<N>/` | per-rank logs for each world size |
 
-`minimize FINDINGS OUT_DIR` writes a standalone script per finding (the harness inlined, no distfuzz imports; exit code 1 means it reproduced) and `minimized.jsonl` with the shrunk scenarios. `run SCENARIO.json` replays one scenario and prints one line per segment, `-> ok` or the findings.
+`minimize FINDINGS OUT_DIR` writes a standalone script per finding (the harness inlined, no trainfuzz imports; exit code 1 means it reproduced) and `minimized.jsonl` with the shrunk scenarios. `run SCENARIO.json` replays one scenario and prints one line per segment, `-> ok` or the findings.
 
 ## Compile fuzzer
 
@@ -158,13 +158,13 @@ Signatures name the track, backend, dynamic mode, kind and op, for example `COMP
 
 ## Bundles
 
-`python -m distfuzz.repro bundle` writes `bundles/<name>/`:
+`python -m trainfuzz.repro bundle` writes `bundles/<name>/`:
 
 | File | Contents |
 |---|---|
-| `repro.py` | plain PyTorch script, no distfuzz imports |
+| `repro.py` | plain PyTorch script, no trainfuzz imports |
 | `Dockerfile`, `requirements.txt`, `run.sh` | pinned environment; `sh run.sh` builds it and runs the repro with the same limits |
 | `bundle.json` | machine-readable results: title, minimization, reliability, per-release verdicts |
 | `REPORT.md`, `report.html` | human-readable report: title, reliability such as `3/3 deterministic`, the repro, and the release table when bisected |
 
-`python -m distfuzz.repro dashboard` writes `bundles/index.html` with every bundle.
+`python -m trainfuzz.repro dashboard` writes `bundles/index.html` with every bundle.

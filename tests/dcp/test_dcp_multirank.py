@@ -2,8 +2,8 @@ import random
 
 import pytest
 
-from distfuzz.dcp.gen import Gen
-from distfuzz.dcp.standalone import run_standalone
+from trainfuzz.dcp.gen import Gen
+from trainfuzz.dcp.standalone import run_standalone
 
 pytestmark = pytest.mark.multirank
 

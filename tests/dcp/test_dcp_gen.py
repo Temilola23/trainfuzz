@@ -4,11 +4,11 @@ import random
 
 import pytest
 
-from distfuzz.dcp.fuzz import signature
-from distfuzz.dcp.gen import PARS, Gen, divisors
-from distfuzz.dcp.minimize import key
-from distfuzz.dcp.report import bucket
-from distfuzz.dcp.runtime import model_dims_ok
+from trainfuzz.dcp.fuzz import signature
+from trainfuzz.dcp.gen import PARS, Gen, divisors
+from trainfuzz.dcp.minimize import key
+from trainfuzz.dcp.report import bucket
+from trainfuzz.dcp.runtime import model_dims_ok
 
 
 def scenarios(n, seed=0, max_w=4):
@@ -131,7 +131,7 @@ def test_report_buckets_unflattened_load_as_a1():
 
 
 def test_emitted_repro_is_self_contained(tmp_path):
-    from distfuzz.dcp.minimize import emit
+    from trainfuzz.dcp.minimize import emit
 
     _, scns = scenarios(1, seed=4)
     path = tmp_path / "repro.py"

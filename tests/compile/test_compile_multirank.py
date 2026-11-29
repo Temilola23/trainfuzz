@@ -1,7 +1,7 @@
 import pytest
 
-from distfuzz.compile.fuzz import collect, signature
-from distfuzz.compile.world import World
+from trainfuzz.compile.fuzz import collect, signature
+from trainfuzz.compile.world import World
 
 pytestmark = pytest.mark.multirank
 

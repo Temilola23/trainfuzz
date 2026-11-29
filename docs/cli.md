@@ -15,14 +15,14 @@ The fuzzers share these flags.
 | `--world N` | Number of ranks (`--world-size` is an alias in the collectives and DTensor fuzzers). |
 | `--timeout S` | Seconds before a collective, program or segment counts as hung. |
 
-## `distfuzz.collectives`
+## `trainfuzz.collectives`
 
 c10d collectives and point-to-point calls on Gloo or NCCL.
 
 | Command | What it does |
 |---|---|
 | `fuzz --out DIR` | Run a campaign. |
-| `minimize FINDING.json` | Shrink one finding to the fewest calls that still fail. Writes `FINDING.min.json` and `FINDING_repro.py` (a replay script that uses distfuzz). |
+| `minimize FINDING.json` | Shrink one finding to the fewest calls that still fail. Writes `FINDING.min.json` and `FINDING_repro.py` (a replay script that uses trainfuzz). |
 | `replay FINDING.json` | Re-run a crash or hang with the programs that ran before it. `--bisect` drops leading programs while it still reproduces. |
 | `campaign --rounds R --out DIR` | Rounds that alternate random and guided mode; resumable. `make campaign` wraps it. |
 | `bench --out DIR` | Measure executions per second with persistent ranks against a fresh world per program. |
@@ -36,11 +36,11 @@ c10d collectives and point-to-point calls on Gloo or NCCL.
 | `--cross-backend gloo\|nccl` | off | Also run each program on this backend and report where the two disagree (`XBACKEND_*` findings). |
 | `--fault` | off | Add fault and lifecycle ops: drop a `Work`, abort a group, resize a tensor mid-collective, kill a rank. Gloo only. |
 | `--gen-diverge P` | `0.25` | Chance that a generated program is rank-divergent (one rank skips or changes a call). |
-| `--signal py\|cxx` | `py` | Coverage that admits programs to the corpus. `cxx` needs the `distfuzz:cov` image. |
+| `--signal py\|cxx` | `py` | Coverage that admits programs to the corpus. `cxx` needs the `trainfuzz:cov` image. |
 | `--confirm-timeout S` | 4 on gloo, 15 on nccl | Re-run findings that involved a timeout at this longer timeout and drop those that do not recur. |
 | `--detail` | off | Print per-rank values for each finding. |
 
-## `distfuzz.dtensor`
+## `trainfuzz.dtensor`
 
 DTensor ops on 1-D and 2-D meshes, compared with the same program on plain tensors.
 
@@ -59,9 +59,9 @@ DTensor ops on 1-D and 2-D meshes, compared with the same program on plain tenso
 | `--keep-per-sig N` | `20` | Hang and crash programs kept per signature in `hangs.jsonl`. |
 | `--hang-loop-secs S` | `5` | How long a rank may spin in a DTensor loop before the watchdog reports a hang. |
 
-## `distfuzz.compile`
+## `trainfuzz.compile`
 
-`torch.compile` over DTensor programs and small FSDP2 and TP models. Inductor on CPU needs a C++ compiler; build `distfuzz:cpu-cc` with `docker/Dockerfile.cc`.
+`torch.compile` over DTensor programs and small FSDP2 and TP models. Inductor on CPU needs a C++ compiler; build `trainfuzz:cpu-cc` with `docker/Dockerfile.cc`.
 
 | Command | What it does |
 |---|---|
@@ -79,7 +79,7 @@ DTensor ops on 1-D and 2-D meshes, compared with the same program on plain tenso
 | `--shared-cache` | off | Let ranks share one inductor cache directory, as `torchrun` does by default. |
 | `--save-all` | off | Write every program to `programs.jsonl` for `replay`. |
 
-## `distfuzz.dcp`
+## `trainfuzz.dcp`
 
 Distributed checkpointing, and with `--profile train`, whole training steps.
 
@@ -87,7 +87,7 @@ Distributed checkpointing, and with `--profile train`, whole training steps.
 |---|---|
 | `fuzz` | Run a campaign. |
 | `run SCENARIO.json` | Replay one scenario in fresh worlds. Exit code 1 means a finding reproduced. |
-| `minimize FINDINGS.jsonl OUT_DIR [SIG_SUBSTRING...]` | Shrink findings and write standalone repro scripts (no distfuzz imports) to `OUT_DIR`. |
+| `minimize FINDINGS.jsonl OUT_DIR [SIG_SUBSTRING...]` | Shrink findings and write standalone repro scripts (no trainfuzz imports) to `OUT_DIR`. |
 | `report RUN_DIR` | Sort a run's signatures into triage buckets. |
 
 `fuzz` flags beyond the common ones:
@@ -101,7 +101,7 @@ Distributed checkpointing, and with `--profile train`, whole training steps.
 
 Set the environment variable `DCP_PG_TIMEOUT` above `--timeout` (for example `DCP_PG_TIMEOUT=600 ... --timeout 30`) so the harness reports a stuck collective with stack locations before the process group's own timeout fires.
 
-## `distfuzz.repro`
+## `trainfuzz.repro`
 
 Runs on the host and starts its own containers, one pinned image per PyTorch release.
 

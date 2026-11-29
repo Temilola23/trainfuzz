@@ -5,9 +5,9 @@ import textwrap
 
 import pytest
 
-from distfuzz.dtensor.fuzz import signature
-from distfuzz.dtensor.hang import hang_finding
-from distfuzz.dtensor.minimize import minimize, sig_match
+from trainfuzz.dtensor.fuzz import signature
+from trainfuzz.dtensor.hang import hang_finding
+from trainfuzz.dtensor.minimize import minimize, sig_match
 
 
 def _rep(kind, file="_view_ops.py", func="view_groups", line=485, label=None, coll=None, step=2, elapsed=5.2):
@@ -113,7 +113,7 @@ SPIN = textwrap.dedent(
     """
     import json, os, sys
     from torch.distributed.tensor._ops._view_ops import view_groups
-    from distfuzz.dtensor.hang import Watchdog
+    from trainfuzz.dtensor.hang import Watchdog
 
     def emit(rep):
         print(json.dumps(rep), flush=True)

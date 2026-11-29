@@ -1,6 +1,6 @@
 # PyTorch built from source with SanitizerCoverage edge counters in Gloo and c10d only.
 #
-#   docker build -f docker/Dockerfile.cov -t distfuzz:cov .
+#   docker build -f docker/Dockerfile.cov -t trainfuzz:cov .
 #
 # Needs about 20 GB of memory for the build with MAX_JOBS=8 and takes 1-2 hours on 8 cores.
 # -fno-sanitize-link-runtime keeps clang's own coverage runtime (weak copies of the same hooks) out.
@@ -58,7 +58,7 @@ COPY pyproject.toml README.md ./
 COPY src src
 RUN pip install --no-cache-dir -e ".[dev]"
 COPY . .
-RUN python -c "from distfuzz.collectives import cxxcov; import torch; c = cxxcov.CxxCoverage(); print('instrumented edges:', c.n)"
+RUN python -c "from trainfuzz.collectives import cxxcov; import torch; c = cxxcov.CxxCoverage(); print('instrumented edges:', c.n)"
 
-ENV DISTFUZZ_MULTIRANK=1 PYTHONUNBUFFERED=1
+ENV TRAINFUZZ_MULTIRANK=1 PYTHONUNBUFFERED=1
 CMD ["python", "-m", "pytest", "-m", "multirank"]
