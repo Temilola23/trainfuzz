@@ -15,6 +15,23 @@ The fuzzers share these flags.
 | `--world N` | Number of ranks (`--world-size` is an alias in the collectives and DTensor fuzzers). |
 | `--timeout S` | Seconds before a collective, program or segment counts as hung. |
 
+## `trainfuzz check`
+
+Train the model in a setup file sharded and on one process and compare every step; see [Check your own model](check.md) for the setup file and the output. `python -m trainfuzz check` is the same command. Exit status 0: every step matched; 1: a value differed; 2: a rank raised, hung or crashed; 3: the setup file or the arguments cannot be checked.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--parallel P[,P...]` | `fsdp2` | `fsdp2`, `tp`, `fsdp2+tp`, `ddp` or `none`; a list checks each in turn. |
+| `--ranks N` | 2 | Number of ranks. |
+| `--tp N` | 2 | Tensor-parallel degree of `fsdp2+tp`. |
+| `--steps N` | 3 | Optimizer steps. |
+| `--dtype f64\|f32\|bf16` | `f64` | Dtype of the model and the floating-point batch on both sides. |
+| `--clip NORM_TYPE`, `--max-norm X` | off, 1.0 | `clip_grad_norm_` before every step (`--clip=-inf` for a negative norm type). |
+| `--checkpoint K`, `--load-ranks N`, `--load-parallel P` | off | Save with DCP after K steps and load on another world size or layout. |
+| `--timeout S` | 300 | Seconds before a run counts as hung. |
+| `--rtol`, `--atol` | by dtype | Tolerance override. |
+| `--json PATH`, `--keep` | off | Write results as JSON; keep rank logs and per-step states. |
+
 ## `trainfuzz.collectives`
 
 c10d collectives and point-to-point calls on Gloo or NCCL.

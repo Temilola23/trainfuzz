@@ -42,6 +42,7 @@ nav:
   - Home: index.md
   - Install: install.md
   - Quickstart: quickstart.md
+  - Check your own model: check.md
   - Reading the output: output.md
   - Worked examples:
       - examples/index.md

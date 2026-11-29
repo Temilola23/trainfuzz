@@ -4,6 +4,15 @@ Both quickstarts assume you ran `make docker` (see [Install](install.md)) and ar
 
 ## A. Check your training setup
 
+To check your own model, write a setup file with `build_model()`, `make_batch(step)` and `loss_fn(model, batch)` and run `trainfuzz check`:
+
+```bash
+docker run --rm --memory 4g --cpus 4 --shm-size 1g -v "$PWD:/work" -w /work trainfuzz:cpu \
+  trainfuzz check examples/check/gpt.py --parallel fsdp2,tp,fsdp2+tp --ranks 4
+```
+
+Exit status 0 means every step matched a single-process run of the same model. [Check your own model](check.md) covers the setup file, the output and the options. The rest of this section is about the training profile, which generates the training runs itself.
+
 The training profile asks one question: does this PyTorch build train the same model to the same numbers when it is sharded as when it runs on one process? It generates training runs from templates copied from torchtitan, torchtune, Hugging Face, accelerate and Lightning, runs them under FSDP2, tensor parallel, pipeline parallel, HSDP, DDP or expert parallel on 2 to 4 ranks, saves and reloads checkpoints under a different layout, and compares every step with a single-process run.
 
 ### 1. Run it against your PyTorch version
