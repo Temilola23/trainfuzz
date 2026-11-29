@@ -55,7 +55,12 @@ def tp_plan(model):  # only needed for --parallel tp and fsdp2+tp
 
 Before any rank starts, check builds your model twice and calls `make_batch(0)` twice to confirm that both are deterministic. It also confirms that the batch splits evenly over the data-parallel ranks and that the loss is a scalar. A setup that fails one of these checks exits with status 3 and a message that says what to change.
 
-For the comparison to mean anything, the sharded run and the single process must compute the same thing in exact arithmetic. Two rules follow from that. The loss has to be a mean over samples, so that the average of the per-rank losses equals the loss of the whole batch. And the model must not use statistics of the whole batch (BatchNorm, an MoE load-balancing loss), which change when the batch is split.
+For the comparison to mean anything, the sharded run and the single process must compute the same thing in exact arithmetic. Two rules follow from that, and check tests both on batch 0 in float64 before any rank starts:
+
+- The forward pass must not draw random numbers. check runs `loss_fn` twice on the same weights and batch under two different seeds and rejects the setup if the losses differ. Dropout is the usual cause; set its probability to 0 for the check.
+- Under data parallelism the loss has to be a mean over samples, so that averaging the per-rank gradients gives the gradient of the whole batch. check computes the loss and gradients of the whole batch and of each data-parallel slice, and rejects the setup if the mean over the slices differs. BatchNorm, a `reduction="sum"` loss and an MoE load-balancing term over the whole batch all fail this, and the message names BatchNorm modules when it finds them. Under `--parallel tp` or `none` every rank sees the whole batch, so the rule does not apply.
+
+check also notes which parameters get no gradient at step 0 and builds DDP with `find_unused_parameters=True` when there are any, as you would.
 
 ## 2. Run it
 
@@ -111,11 +116,11 @@ Here a test setup makes rank 1 scale its local gradient of `fc2.weight` by 1.001
 ```
 trainfuzz check tests/check/setups/mutate.py: fsdp2 on 4 ranks, 3 steps, f64
   running fsdp2, 4 ranks, steps 0-2
-  step 0  loss 0.646686  (single process 0.646686)  matched
-  step 1  loss 0.57112  (single process 0.57112)  DIFFERS
+  step 0  loss 6.91892  (single process 6.91892)  matched
+  step 1  loss 23.7335  (single process 23.7335)  DIFFERS
 first difference: step 1, param of fc2.weight
-  max abs diff 5.36e-06, max rel diff 0.00736 (tolerance rtol 1e-07, atol 1e-09)
-  worst element [7, 40]: single process 0.0456301, sharded 0.0456247, held by rank 1
+  max abs diff 3.56e-05, max rel diff 0.127 (tolerance rtol 1e-07, atol 1e-09)
+  worst element [4, 27]: single process 0.057497, sharded 0.0574614, held by rank 1
   the elements outside the tolerance are in rank 1's shard
 ```
 
@@ -137,7 +142,15 @@ hang: rank 3 raised and the others waited for it
   rank 2 at step0:clip, waiting in clip_grad.py:_no_grad_wrapper > _functional_collectives.py:wait_tensor
 ```
 
-check gives the other ranks 15 seconds after the first error, then reads each rank's stack. A run that hangs with no error is cut off after `--timeout` seconds (300 by default) and reported the same way. When every rank raises, the output lists each rank's error:
+check gives the other ranks 15 seconds after the first error, then reads each rank's stack. A run that hangs with no error is cut off after `--timeout` seconds (300 by default) and reported the same way. A rank whose process dies is a crash, reported with its signal or exit code and the phase each rank was in. Here [`tests/check/setups/one_rank.py`](https://github.com/Temilola23/trainfuzz/blob/main/tests/check/setups/one_rank.py) sends rank 1 a SIGSEGV at step 1:
+
+```
+crash: rank 1 exited with SIGSEGV (signal 11)
+  rank 0 was running, at step1:fwd
+  rank 1 was at step1:fwd
+```
+
+When every rank raises, the output lists each rank's error:
 
 ```
 error: every rank raised
@@ -187,17 +200,19 @@ all 4 steps matched the single-process run: loss, 37 gradients, 37 parameters an
 
 The default is `f64`. In double precision the sharded run and the single process differ only by rounding near 1e-15, so the tolerance can be tight (rtol 1e-7, atol 1e-9) and anything above it is a real difference. Use `f32` or `bf16` to check a run in the precision you train in, with looser tolerances (rtol 2e-4 and atol 2e-5 for f32, 5e-2 for bf16).
 
-How small a difference each dtype catches, measured with the mutation setup above (rank 1 scales its gradient shard of `fc2.weight` by 1 + ε at step 1; FSDP2, 4 ranks):
+How small a difference each dtype catches, measured with the mutation setup above (rank 1 scales its gradient shard of `fc2.weight` by 1 + ε at step 1; FSDP2, 4 ranks, `--steps 2` so the change is measured at the step it is made):
 
 | ε | f64 | f32 |
 |---|---|---|
 | 1e-2 | caught (param) | caught (param) |
-| 1e-3 | caught (param) | caught (optimizer state) |
+| 1e-3 | caught (param) | caught (param) |
 | 1e-4 | caught (param) | not caught |
 | 1e-5 | caught (param) | not caught |
 | 1e-6 | caught (param) | not caught |
-| 1e-7 | caught (optimizer state) | not caught |
+| 1e-7 | caught (param) | not caught |
 | 1e-8 | not caught | not caught |
+
+Over more steps a change below the threshold can still surface: with 3 steps, ε = 1e-8 in f64 shows up at step 2 in one element of the momentum buffer, where 0.9 times the old buffer and the new gradient nearly cancel and the relative change grows to 1.6e-6.
 
 In f32 one difference is expected and is not a bug. A parameter whose gradient is zero up to rounding, such as the key bias of attention (softmax ignores a shift that is the same for every key), gets a gradient of about 1e-10 from each side, of random sign. Adam divides by the gradient's own magnitude, so that noise becomes a full-size update, and the two runs move the bias apart. check says so when it happens:
 
@@ -213,13 +228,71 @@ In f64 the same gradient is about 1e-19, below Adam's epsilon, and the GPT examp
 
 ## What it has caught
 
-Each of these setup files reaches a verified PyTorch bug from ordinary training code. Each also has a control that changes one setting and matches. All three reproduce on 2.14.0 and on the 2.16.0.dev20261128 nightly.
+Each of these setup files reaches a verified PyTorch bug ([the list](bugs.md)) from training code, and each has a control that changes one setting and matches. All eleven give the same verdicts on 2.14.0 and on the 2.16.0.dev20261128 nightly. `tests/check/test_check_known.py` runs them, and `python tests/check/test_check_known.py` prints the table for the installed torch.
 
 | Setup | Bug | Result | Control that matches |
 |---|---|---|---|
-| [`known_bugs/clip_inf_empty_shard.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/check/known_bugs/clip_inf_empty_shard.py) `--ranks 4 --clip inf` | §30: inf-norm clip with an empty FSDP2 shard | hang, exit 2 | `--clip 2`, or `--ranks 2` (no empty shard) |
-| [`known_bugs/tp_mse_loss.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/check/known_bugs/tp_mse_loss.py) `--parallel tp --ranks 2` | §72: `F.mse_loss` backward on DTensors is world-size times too large | gradient of `0.weight` twice the single process, exit 1 | `MSE=manual`: `((out - y) ** 2).mean()` |
-| [`known_bugs/fused_sgd.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/check/known_bugs/fused_sgd.py) `--ranks 2` | §8: `SGD(fused=True)` has no DTensor sharding strategy | every rank raises, exit 2 | `FUSED=0` |
+| [`clip_inf_empty_shard.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/check/known_bugs/clip_inf_empty_shard.py) `--ranks 4 --clip inf` | §30: inf-norm clip with an empty FSDP2 shard | hang at `step0:clip`, rank 3 raised | `--clip 2` |
+| [`clip_inf_nan_off_rank0.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/check/known_bugs/clip_inf_nan_off_rank0.py) `--ranks 4 --clip inf` | §25: Gloo `all_reduce` MAX drops a NaN that is not on rank 0 | total norm NaN in one process, 0.357 sharded | `--clip 2` |
+| [`tp_mse_loss.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/check/known_bugs/tp_mse_loss.py) `--parallel tp --ranks 2` | §72: `F.mse_loss` backward on DTensors is world-size times too large | gradient of `0.weight` doubled | `MSE=manual` |
+| [`tp_loss_uneven_shards.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/check/known_bugs/tp_loss_uneven_shards.py) `--parallel tp --ranks 2` | §11: smooth L1 and Huber loss on uneven shards | loss differs at step 0 | `LOSS=manual` |
+| [`fused_adamw_noncontig_grad.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/check/known_bugs/fused_adamw_noncontig_grad.py) `--parallel tp --ranks 2` | §26: CPU fused AdamW reads a non-contiguous gradient as contiguous | parameter `proj.w` differs after step 0 (the single process is the wrong side) | `FUSED=0` |
+| [`fused_sgd.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/check/known_bugs/fused_sgd.py) `--ranks 2` | §8: `SGD(fused=True)` has no DTensor sharding strategy | every rank raises at `step0:opt` | `FUSED=0` |
+| [`tp_rowwise_small_input.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/check/known_bugs/tp_rowwise_small_input.py) `--parallel tp --ranks 4` | §9: `RowwiseParallel` with fewer input features than ranks | every rank raises at `step0:opt` | `IN=4` |
+| [`tp_embedding_empty_shard.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/check/known_bugs/tp_embedding_empty_shard.py) `--parallel tp --ranks 4` | §15: vocabulary-parallel embedding with an empty shard | hang at `step0:fwd`, rank 3 raised | `VOCAB=8` |
+| [`fsdp2_tp_empty_dim.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/check/known_bugs/fsdp2_tp_empty_dim.py) `--parallel fsdp2+tp --ranks 3 --tp 3` | §31: FSDP2 over a TP shard that is empty in its other dim | hang in `full_tensor()` before the first step | `HIDDEN=3` |
+| [`sp_sgd_momentum_checkpoint.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/check/known_bugs/sp_sgd_momentum_checkpoint.py) `--parallel tp --ranks 2 --steps 2 --checkpoint 1` | §34: SGD momentum under sequence parallelism cannot be saved | every rank raises at `save` | `OPT=adamw`, or no `--checkpoint` |
+| [`ddp_buffer_odd_stride.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/check/known_bugs/ddp_buffer_odd_stride.py) `--parallel ddp --ranks 2` | §74: DDP buffer broadcast with an odd-stride buffer (#68407) | every rank raises at `step0:fwd` | `CANON=1` |
+
+The §26 row shows a limit of any differential check: under DDP every rank runs the same fused kernel on the same non-contiguous gradient as the single process, both sides are wrong the same way, and check says they match.
+
+## How check is tested
+
+These numbers come from runs on CPU in the repository's Docker images, torch 2.14.0 and 2.16.0.dev20261128 (Nov 28, 2026). The scripts are in [`tests/check/`](https://github.com/Temilola23/trainfuzz/tree/main/tests/check).
+
+### Recall on known bugs
+
+check reports all 11 of the verified bugs that its layouts can reach, on both builds, and all 11 controls match (the table above). No setup was written for the other entries of [the bug list](bugs.md). Most need something check does not run: NCCL (§75, §76), pipeline parallelism (§33), `torch.compile` (§35, §50 to §53), full or broadcast state dicts and planner options (§4, §6, §7, §10, §32), or Gloo calls on strided tensors that FSDP2 and DDP never make (§1, §5). The DTensor operator bugs (§2, §3, §12 to §14, §16, §17, §19 to §24, §70, §71, §73) need model or loss code that runs those operators on DTensors, as §11 and §72 do for losses; I did not write such setups for them.
+
+### False positives
+
+`tests/check/stress.py` builds random correct setups: MLPs and small language models with widths from 1 to 13 (often uneven against the world size), one to three blocks, four activations, optional LayerNorm, tied and frozen weights, SGD (with and without momentum), Adam and AdamW (single-tensor and foreach), every clip type, f64 and f32, 2 to 4 ranks and all five layouts, with a checkpoint resume into another layout in 75 of 250. The same 250 seeds ran on both builds:
+
+| Result | 2.14.0 | nightly |
+|---|---|---|
+| matched | 209 | 209 |
+| #150336, uneven tensor-parallel widths (known upstream) | 28 | 28 |
+| §31 | 6 | 6 |
+| §30 | 5 | 5 |
+| §9 | 1 | 1 |
+| §15 | 1 | 1 |
+| a difference that no PyTorch bug explains | 0 | 0 |
+
+Every seed got the same verdict on both builds. Five of the 41 failures matched no known pattern at first; with the widths that did not divide by the tensor-parallel degree raised to a multiple of it, four matched and one moved on to §30.
+
+### Completeness
+
+`tests/check/setups/mutate.py` changes exactly one thing on one rank, and the tests require check to report it at that step, phase and tensor, and to match when the same hook changes nothing: the loss, a gradient, a parameter before the optimizer step, the initial state, the state right after a load, a buffer the forward pass never reads, `exp_avg_sq`, the optimizer's step counter, the one row the last rank holds of an uneven shard, a frozen parameter, a gradient on a parameter that should have none, and momentum after a load.
+
+### Hostile setups
+
+Dropout, BatchNorm under data parallelism, `reduction="sum"` and a whole-batch term are setup errors (exit 3) before any rank starts. Tied embeddings and unused parameters match. One rank raising is a hang that names it under FSDP2, DDP and tensor parallelism; one rank dying of SIGSEGV or `os._exit(3)` is a crash that names the signal or exit code; no rank process is left behind afterwards.
+
+### Mutation testing
+
+`tests/check/mutation.py` applies 22 hand-written mutants to check's comparison, runner, rank worker and validation (skip a phase, ignore buffers or keys only the sharded run has, compare rank 0 only, swap the two runs, blame every rank, widen the tolerance tenfold, skip the last step or the initial state, compare a load against the single process only, drop the rank hashes, report the local loss, put check's own collectives on the training group, build DDP without `find_unused_parameters`, drop either validation rule, compare NaN norms with `!=`). The first run killed 21. The survivor, skipping the comparison of the initial state, showed that no test changed the state before step 0; with that test added, all 22 are killed and the unmutated code passes.
+
+### Determinism
+
+The four examples under FSDP2, tensor parallelism, FSDP2 with tensor parallelism and DDP, and one injected fault, each ran 5 times on 4 ranks (`tests/check/determinism.py`). All 17 gave the same verdict and the same numbers bit for bit in every run.
+
+### What these runs fixed in check
+
+- A DCP failure on a rank (`CheckpointException` is a `BaseException`) was reported as a bare crash; it is now an error with the underlying message.
+- check's own collectives ran on the training's process group, so a rank that raised could pair its error report with another rank's FSDP2 all-gather and abort Gloo. They now run on a group of their own.
+- The cross-rank comparison of the clip's total norm called NaN on every rank a difference.
+- Dropout, BatchNorm and sum losses showed up as a difference at step 0; they are now setup errors.
+- DDP with an unused parameter raised at step 1; check now passes `find_unused_parameters=True` when a parameter gets no gradient.
 
 ## Limits
 
@@ -229,3 +302,6 @@ Each of these setup files reaches a verified PyTorch bug from ordinary training 
 - Under FSDP2, every rank must run the same modules in each step. An expert or branch that runs on some ranks and not others leaves the rest waiting in its all-gather; [`examples/check/moe.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/check/moe.py) runs every expert on every token for this reason.
 - Each rank gathers the full parameters, gradients and optimizer state after every step, and the single process holds them for every step, so the model has to fit in memory several times over. check is meant for a scaled-down copy of your model with the same structure and parallel plan.
 - Checkpoints use the sharded `get_state_dict` path only. The DCP fuzzer (`python -m trainfuzz.dcp fuzz`) covers full state dicts, broadcast loads, async saves and the other options.
+- A model with a parameter that never gets a gradient cannot be checked with `--checkpoint`: DCP's default load planner rejects the checkpoint (`Missing key in checkpoint state_dict: optim.state.<name>.momentum_buffer`), on 2.14.0 and on the nightly. check reports it as an error at `load`; [`examples/repros/dcp/unused_param_optim_state.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/repros/dcp/unused_param_optim_state.py) reproduces it without trainfuzz.
+- check compares two runs, so a bug that makes both runs wrong in the same way is invisible to it. The §26 setup under DDP is one example. The single process is the reference, and when PyTorch's single-process code is the wrong side (§26 under tensor parallelism), the report still reads "single process X, sharded Y".
+- A rank that raises while the others wait in a collective is reported as a hang that names it, after a 15-second grace period. A rank that dies (a segfault, `os._exit`) is a crash that names its signal or exit code and the phase it was in.
