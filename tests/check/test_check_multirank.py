@@ -197,6 +197,18 @@ def test_a_change_in_one_place_is_reported_there(kind, par, ranks, phase, tensor
     assert mutate(f"{kind}:1:1", "--ranks", str(ranks), par=par)["status"] == "match"  # the same hook, no change
 
 
+@pytest.mark.parametrize("par, shows", [("fsdp2", ("shard", [1])), ("tp", ("shard", [1])), ("ddp", ("view", 1))])
+def test_a_change_before_the_first_step_is_reported_in_the_initial_state(par, shows):
+    r = mutate("init:0:1.5", "--ranks", "4", par=par)
+    d = r["diff"]
+    assert (r["status"], d["step"], d["phase"], d["tensor"]) == ("mismatch", 0, "init", "fc2.weight"), r
+    how, want = shows
+    if how == "shard":
+        assert d["ranks"] == want, d
+    else:
+        assert d["rank"] == want and "differs from rank 0's" in d["note"], d
+
+
 @pytest.mark.parametrize("load_par, ranks", [("fsdp2", "2"), ("tp", "2")])
 def test_optimizer_state_changed_after_a_load_is_reported_in_the_load(load_par, ranks):
     argv = ["--ranks", "4", "--checkpoint", "1", "--load-parallel", load_par, "--load-ranks", ranks]

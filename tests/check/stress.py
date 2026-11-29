@@ -88,6 +88,10 @@ KNOWN = [  # (label, test on the summary)
     ("§30", lambda s: "infinity norm on an empty tensor" in json.dumps(s)),
     ("§9", lambda s: "require placement changes" in json.dumps(s)),  # a TP-sharded dim smaller than the degree
     ("#150336", lambda s: "must have same reduction dim" in json.dumps(s)),  # uneven TP shards in an MLP
+    # the same with 3-D activations: the Linear's reshape of an uneven or empty TP shard raises on some ranks
+    ("#150336", lambda s: "would remove or reshape sharded dimension" in json.dumps(s)),
+    # §31 on a 2 x 2 mesh: the ranks with the (n, 0) TP shard raise in full_tensor() before the first step
+    ("§31", lambda s: s["status"] == "hang" and "Expected cond to be True" in json.dumps(s.get("raised", []))),
     (  # FSDP2 over a TP shard that is empty in its other dim: full_tensor() hangs before the first step
         "§31",
         lambda s: (
@@ -100,7 +104,7 @@ KNOWN = [  # (label, test on the summary)
 
 
 def known(s):
-    return [k for k, f in KNOWN if f(s)]
+    return list(dict.fromkeys(k for k, f in KNOWN if f(s)))
 
 
 def main(out, seed0, count):

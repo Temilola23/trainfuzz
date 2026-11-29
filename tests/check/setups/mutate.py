@@ -6,6 +6,7 @@ TRAINFUZZ_TEST_MUTATE=KIND:STEP:SCALE, KIND one of
   grad        rank 1 scales the gradient flowing back from the model output by SCALE (the loss is unchanged)
   update      rank 1 scales its local gradient of fc2.weight by SCALE after check compared the gradients and before
               the optimizer step
+  init        rank 1 scales its local shard of fc2.weight by SCALE after parallelizing, before step 0 (STEP is unused)
   load        rank 1 scales its local shard of fc2.weight by SCALE right after a checkpoint load (STEP is unused)
   loadoptim   rank 1 scales its local momentum buffer of fc2.weight by SCALE right after a checkpoint load
   buffer      rank 1 scales the buffer `stat`, which the forward pass does not read, after the optimizer step
@@ -102,8 +103,11 @@ def loss_fn(model, batch):
     return loss * SCALE if now("loss") else loss
 
 
-def make_optimizer(params):
+def make_optimizer(params):  # called after the model is parallelized
     m = state["model"]
+    if KIND == "init" and on():
+        with torch.no_grad():
+            local(m.fc2.weight).mul_(SCALE)
     if ADAM:
         opt = torch.optim.AdamW(params, lr=1e-2)
     else:

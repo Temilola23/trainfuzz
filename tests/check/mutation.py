@@ -82,6 +82,7 @@ MULTIRANK = [  # the multi-rank tests each mutant runs, likeliest killers first
     "tests/check/test_check_multirank.py::test_update_mutation_under_ddp_is_a_rank_divergence",
     "tests/check/test_check_multirank.py::test_detection_threshold_follows_the_tolerance",
     "tests/check/test_check_multirank.py::test_a_change_in_one_place_is_reported_there",
+    "tests/check/test_check_multirank.py::test_a_change_before_the_first_step_is_reported_in_the_initial_state",
     "tests/check/test_check_multirank.py::test_load_mutation",
     "tests/check/test_check_multirank.py::test_optimizer_state_changed_after_a_load_is_reported_in_the_load",
     "tests/check/test_check_multirank.py::test_a_model_with_unused_parameters_matches",
