@@ -8,6 +8,7 @@ import json
 import math
 import os
 import shutil
+import signal
 import sys
 import tempfile
 
@@ -113,6 +114,27 @@ def hang_result(rep, leg):
     )
 
 
+def exit_name(rc):
+    if rc is None:
+        return None
+    if rc < 0:
+        try:
+            return f"{signal.Signals(-rc).name} (signal {-rc})"
+        except ValueError:
+            return f"signal {-rc}"
+    return f"exit code {rc}"
+
+
+def crash_result(rep, rcs, leg):
+    """A rank process died. rep: World.hang_report of the rank logs; rcs: exit codes when the death was seen (None for
+    ranks still running, which were then killed)."""
+    ranks = [
+        dict(rank=x["rank"], exit=exit_name(rc), phase=x.get("phase"), err=x.get("err"), err_phase=x.get("err_phase"))
+        for x, rc in zip(rep, rcs)
+    ]
+    return dict(status="crash", leg=leg, ranks=ranks, msg="a rank process exited")
+
+
 def run_check(c, say=print):
     """c: one configuration (see main). Returns a result dict; result["status"] is a key of EXIT."""
     import torch
@@ -124,8 +146,10 @@ def run_check(c, say=print):
 
     try:
         setup = load_setup(c["setup"])
-        for leg in legs(c):
+        infos = [
             validate(setup, c["seed"], DT[c["dtype"]], data_parallel(leg["par"], leg["ranks"], c["tp"]), leg["par"])
+            for leg in legs(c)
+        ]
     except SetupError as e:
         return dict(status="setup", msg=str(e))
     rtol, atol = compare.tolerance(c["dtype"])
@@ -150,11 +174,12 @@ def run_check(c, say=print):
             s0, s1 = leg["steps"]
             verb = "loading on" if leg["load"] else "running"
             say(f"  {verb} {leg['par']}, {leg['ranks']} ranks, steps {s0}-{s1 - 1}")
-            cmd = dict(tcfg, setup=setup.path, tp=c["tp"], dir=d, ckpt=ckpt, **leg)
+            # DDP must be told about parameters that get no gradient, as a user would (find_unused_parameters)
+            cmd = dict(tcfg, setup=setup.path, tp=c["tp"], dir=d, ckpt=ckpt, unused=bool(infos[i]["unused"]), **leg)
             try:
                 world = World(leg["ranks"], os.path.join(d, "logs"), cov=False, module="trainfuzz.check.worker")
             except RuntimeError:
-                return dict(res, status="crash", leg=i, msg=f"the ranks did not start; see {d}/logs")
+                return dict(res, status="crash", leg=i, ranks=[], msg=f"the ranks did not start; see {d}/logs")
             try:
                 status, out = world.run(cmd, c["timeout"], err_grace=15, restart=False)
             finally:
@@ -162,7 +187,8 @@ def run_check(c, say=print):
             if status == "timeout":
                 return dict(res, **hang_result(out or [], i))
             if status != "ok":
-                return dict(res, status="crash", leg=i, msg=f"a rank exited (exit codes {out[0].get('rcs')})")
+                rcs = (out or [{}])[0].get("rcs") or [None] * leg["ranks"]
+                return dict(res, **crash_result(world.hang_report([0] * leg["ranks"], None), rcs, i))
             errs = [r for r in out if r["error"]]
             if errs:
                 done = [r["rank"] for r in out if not r["error"]]
@@ -273,7 +299,18 @@ def report(r, c):
         for x in waiting:
             out.append(f"  rank {x['rank']} at {x['phase']}, waiting in {x['loc'] or 'an unknown frame'}")
     else:
-        out.append(f"crash: {r['msg']}")
+        died = [x for x in r.get("ranks", []) if x["exit"] and x["exit"] != "exit code 0"]
+        if died:
+            out.append("crash: " + ", ".join(f"rank {x['rank']} exited with {x['exit']}" for x in died))
+        else:
+            out.append(f"crash: {r['msg']}")
+        for x in r.get("ranks", []):
+            if x["err"]:
+                out.append(f"  rank {x['rank']} at {x['err_phase']}: {x['err']}")
+            elif x["exit"] and x["exit"] != "exit code 0":
+                out.append(f"  rank {x['rank']} was at {x['phase'] or 'start-up'}")
+            else:
+                out.append(f"  rank {x['rank']} was running, at {x['phase'] or 'start-up'}")
     if r.get("dir") and c["keep"]:
         out.append(f"  run directory: {r['dir']}")
     return out

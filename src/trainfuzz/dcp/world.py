@@ -217,6 +217,12 @@ class World:
             self._after_failure(restart)
             return "timeout", rep
         if any(r is None or r.get("dead") for r in res):
+            for i, r in enumerate(res):  # a rank whose output closed is exiting: let it, so its exit code is known
+                if r is not None and r.get("dead"):
+                    try:
+                        self.procs[i].wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass
             rcs = [p.poll() for p in self.procs]
             self._after_failure(restart)
             return "crash", [{"rcs": rcs}]

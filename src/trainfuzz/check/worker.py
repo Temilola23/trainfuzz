@@ -13,10 +13,18 @@ import warnings
 
 
 def first_line(e):
-    return f"{type(e).__name__}: {(str(e).strip().splitlines() or [''])[0][:300]}"
+    msg = f"{type(e).__name__}: {(str(e).strip().splitlines() or [''])[0][:300]}"
+    failures = getattr(e, "failures", None)  # DCP's CheckpointException: {rank: (exception, stack)}
+    if failures:
+        inner = next(iter(failures.values()))
+        inner = inner[0] if isinstance(inner, tuple) else inner
+        msg = f"{type(e).__name__}: {first_line(inner)}"
+    return msg
 
 
-def run(cmd, rank, W):
+def run(cmd, rank, W, ctl):
+    """ctl: a second Gloo group for check's own collectives, so they never pair with a collective of the training
+    when one rank has raised and the others are still in a step."""
     import torch
     import torch.distributed as dist
     from torch.distributed.device_mesh import init_device_mesh
@@ -42,7 +50,7 @@ def run(cmd, rank, W):
 
     def on_step(s, rec):
         lt = torch.tensor([rec["loss"]], dtype=torch.float64)
-        dist.all_reduce(lt)
+        dist.all_reduce(lt, group=ctl)
         res["steps"].append(
             dict(
                 step=s,
@@ -70,7 +78,7 @@ def run(cmd, rank, W):
                 for b in model.buffers():
                     if b.is_floating_point():
                         b.add_(5.0)
-        model = train.parallelize(setup, model, par, mesh)
+        model = train.parallelize(setup, model, par, mesh, find_unused=cmd.get("unused", False))
         opt = train.make_optimizer(setup, model)
         dp, dpr = 1, 0
         if par in ("fsdp2", "ddp"):
@@ -113,7 +121,9 @@ def run(cmd, rank, W):
 
     try:
         body()
-    except Exception as e:
+    except KeyboardInterrupt:
+        raise
+    except BaseException as e:  # DCP's CheckpointException is a BaseException
         # World reads this line when the other ranks then hang (some ranks raise, the rest wait in a collective)
         print(f"TRAINFUZZ_ERR rank={rank} phase={cur['phase']} msg={first_line(e)}", file=sys.stderr, flush=True)
         print("TRAINFUZZ_TB " + traceback.format_exc().replace("\n", "\nTRAINFUZZ_TB "), file=sys.stderr, flush=True)
@@ -122,7 +132,7 @@ def run(cmd, rank, W):
     # watchdog reports the hang instead
     flag = torch.tensor([1 if res["error"] else 0])
     flags = [torch.zeros(1, dtype=flag.dtype) for _ in range(W)]
-    dist.all_gather(flags, flag)
+    dist.all_gather(flags, flag, group=ctl)
     res["error_ranks"] = [r for r, f in enumerate(flags) if f.item()]
     return res
 
@@ -150,12 +160,13 @@ def main():
         # longer than the watchdog: a rank waiting for a rank that raised must still be waiting when World looks
         timeout=datetime.timedelta(seconds=int(os.environ.get("TRAINFUZZ_PG_TIMEOUT", 900))),
     )
+    ctl = dist.new_group(backend="gloo")
     proto.write(json.dumps({"ready": True, "rank": args.rank}) + "\n")
     for ln in sys.stdin:
         cmd = json.loads(ln)
         if cmd.get("cmd") == "exit":
             break
-        proto.write(json.dumps(run(cmd, args.rank, args.world)) + "\n")
+        proto.write(json.dumps(run(cmd, args.rank, args.world, ctl)) + "\n")
     os._exit(0)
 
 

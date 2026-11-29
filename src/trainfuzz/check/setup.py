@@ -1,7 +1,9 @@
 """Load a `trainfuzz check` setup file and check that it can be compared across layouts."""
 
+import copy
 import importlib.util
 import inspect
+import math
 import os
 import sys
 
@@ -114,9 +116,10 @@ def call(what, fn, *args):
 
 def validate(setup, seed, dtype, dp, par):
     """Checks that run before any rank starts. Each one catches a setup that would make the sharded run differ
-    from the single-process run for reasons of its own."""
+    from the single-process run for reasons of its own. Returns what the run needs to know about the model:
+    {"unused": names of trainable parameters that get no gradient at step 0}."""
     try:
-        _validate(setup, seed, dtype, dp, par)
+        return _validate(setup, seed, dtype, dp, par)
     except SetupError:
         raise
     except Exception as e:
@@ -171,3 +174,51 @@ def _validate(setup, seed, dtype, dp, par):
     loss = call("loss_fn(model, batch)", setup.loss_fn, m1.to(dtype), local_batch(b1, dtype))
     if not isinstance(loss, torch.Tensor) or loss.numel() != 1 or not loss.requires_grad:
         raise SetupError("loss_fn(model, batch) must return a one-element tensor that requires grad")
+    m2.double().train()
+    losses = []
+    for s in (1, 2):
+        torch.manual_seed(s)
+        losses.append(setup.loss_fn(copy.deepcopy(m2), local_batch(b1, torch.float64)).item())
+    if not same_value(*losses):
+        raise SetupError(
+            f"loss_fn(model, batch) gave {losses[0]!r} and {losses[1]!r} for the same weights and batch under two "
+            "random seeds: the forward pass draws random numbers (dropout, for one), and the ranks draw different "
+            "ones from the single-process run. Turn it off for the check (dropout p=0), or draw from a "
+            "torch.Generator seeded from the batch"
+        )
+    full, grads = loss_and_grads(setup, m2, local_batch(b1, torch.float64))
+    if dp > 1:
+        parts = [loss_and_grads(setup, m2, local_batch(b1, torch.float64, dp, r)) for r in range(dp)]
+        mean = sum(x for x, _ in parts) / dp
+        bad = None
+        if not (same_value(full, mean) or math.isclose(full, mean, rel_tol=1e-9, abs_tol=1e-12)):
+            bad = f"the loss of batch 0 is {full!r}, but the mean of the losses of its {dp} slices is {mean!r}"
+        else:
+            for n, g in grads.items():
+                gm = sum(gs[n] if n in gs else torch.zeros_like(g) for _, gs in parts) / dp
+                if not torch.allclose(gm, g, rtol=1e-9, atol=1e-12, equal_nan=True):
+                    bad = f"the gradient of {n} on batch 0 differs from the mean of its gradients on the {dp} slices"
+                    break
+        if bad:
+            bn = [n for n, m in m2.named_modules() if isinstance(m, nn.modules.batchnorm._BatchNorm)]
+            why = "a sum reduction, or a term computed over the whole batch, does this"
+            if bn:
+                why = f"BatchNorm ({', '.join(bn)}) normalizes over the rank's slice"
+            raise SetupError(
+                f"loss_fn is not a mean over the samples of the batch: {bad}. --parallel {par} gives each of its "
+                f"{dp} data-parallel ranks one slice and averages their gradients, so the sharded run would train a "
+                f"different objective by design; {why}. Use a per-sample mean, or check with --parallel tp or none"
+            )
+    return dict(unused=[n for n, p in m2.named_parameters() if p.requires_grad and n not in grads])
+
+
+def same_value(a, b):
+    return a == b or (math.isnan(a) and math.isnan(b))
+
+
+def loss_and_grads(setup, model, batch):
+    """loss_fn on a copy of model, in f64: the loss and the gradient of every parameter that gets one."""
+    m = copy.deepcopy(model)
+    loss = setup.loss_fn(m, batch)
+    loss.backward()
+    return loss.item(), {n: p.grad for n, p in m.named_parameters() if p.grad is not None}

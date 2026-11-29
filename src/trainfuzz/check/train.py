@@ -57,14 +57,14 @@ def replicate_rest(model, mesh):
         no_parallel(m, mesh)
 
 
-def parallelize(setup, model, par, mesh):
+def parallelize(setup, model, par, mesh, find_unused=False):
     """mesh: None (ddp, none), the 1-D mesh (fsdp2, tp) or the 2-D (dp, tp) mesh (fsdp2+tp)."""
     if par == "none":
         return model
     if par == "ddp":
         from torch.nn.parallel import DistributedDataParallel as DDP
 
-        return DDP(model)
+        return DDP(model, find_unused_parameters=find_unused)
     from torch.distributed.fsdp import fully_shard
     from torch.distributed.tensor.parallel import parallelize_module
 

@@ -98,6 +98,11 @@ def compare_state(step, phase, ref, got, rank_hashes, rtol, atol, owners):
     )
 
 
+def same_float(a, b):
+    """Bitwise agreement of two Python floats, with NaN equal to NaN."""
+    return a == b or (math.isnan(a) and math.isnan(b))
+
+
 def scalar_diff(step, phase, name, ref, got, rtol, atol, **extra):
     if math.isclose(ref, got, rel_tol=rtol, abs_tol=atol) or (math.isnan(ref) and math.isnan(got)):
         return None
@@ -132,7 +137,7 @@ def compare_step(step, ref, got, rank_steps, rtol, atol, owners):
         if d:
             return d
         for r, x in enumerate(rank_steps):
-            if x["gnorm"] != rank_steps[0]["gnorm"]:
+            if not same_float(x["gnorm"], rank_steps[0]["gnorm"]):
                 return dict(step=step, phase="clip", tensor="total norm", rank=r, note=f"rank {r} got {x['gnorm']}")
     for phase in ("param", "optim"):
         rs = {k: v for k, v in ref["state"].items() if PHASE_OF[k[0]] == phase}
