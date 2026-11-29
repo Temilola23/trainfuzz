@@ -12,7 +12,7 @@ Roadmap in priority order, then open questions about findings. Effort figures ar
 | 4 | Crash signatures from stacks, not exit codes: `faulthandler` plus `gdb -batch` on core dumps, top 3 frames | 65 of 67 WRONG_RESULT signatures in one random run were a single Gloo bug; crash signatures say which rank died, not where | 2 days |
 | 5 | C++ coverage of Gloo and `ProcessGroupGloo.cpp` (`-fsanitize-coverage=trace-pc-guard` or gcov, start with standalone Gloo) | Python-only feedback cannot see where the bugs live; guided mode never beat random | 2 to 3 weeks |
 | 6 | ASan/UBSan build of Gloo and c10d, then TSan for Gloo's threads | Turns the in-flight `resize_` abort and the unconfirmed SIGSEGVs into precise reports. A standalone ASan Gloo (tcp transport) builds; the uv transport needs a patched CMake | 1 to 2 weeks |
-| 7 | Continuous runs: nightly wheel, replay every repro, one-hour campaign, diff signatures | `distfuzz.repro` does one-off bisection; nothing runs on a schedule | 1 week |
+| 7 | Continuous runs: nightly wheel, replay every repro, one-hour campaign, diff signatures | `trainfuzz.repro` does one-off bisection; nothing runs on a schedule | 1 week |
 | 8 | API breadth: DTensor fused optimizer ops (`_fused_adam*`), random ops (need a shared RNG check, not value equality), FFT and complex dtypes, `linalg.eig`; attention needs CUDA (CPU SDPA has no strategy); NCCL on rented GPUs | 26/26 c10d calls and 544 to 545 of 632 DTensor strategy ops are reached (556 over three seeds); NCCL is what people train on | 1 to 2 weeks each |
 | 9 | Choice table: call priorities from shared argument types and corpus co-occurrence | Equivalent of syzkaller's `prog/prio.go`; mutator weights are guesses today | 3 days |
 | 10 | Commit-level bisection between the two releases that bracket a regression | `vector_norm(inf)` on `Partial(max)` is correct on 2.10.0 and wrong from 2.11.0 | 2 days |
@@ -65,13 +65,13 @@ Success criteria: the oracle passes on known-good programs at the eager toleranc
 
 Goal: spend fuzzing time on configurations people run. Random placements reach odd layouts no one uses and miss the combinations real plans produce.
 
-Design sketch: harvest parallelism plans and model shapes from torchtitan (`parallelize_*` functions and model args for Llama, DeepSeek-style MoE), Hugging Face `base_model_tp_plan` entries in model configs, and accelerate FSDP/TP plugin defaults. Convert each into the distfuzz form (module name to placements, mesh shape, model dims), then shrink dims so programs fit in CPU memory while keeping their divisibility pattern (a dim that is uneven on 8 ranks stays uneven on 4). Feed them to tracks 1 to 4 as seeds and as a mutation source.
+Design sketch: harvest parallelism plans and model shapes from torchtitan (`parallelize_*` functions and model args for Llama, DeepSeek-style MoE), Hugging Face `base_model_tp_plan` entries in model configs, and accelerate FSDP/TP plugin defaults. Convert each into the trainfuzz form (module name to placements, mesh shape, model dims), then shrink dims so programs fit in CPU memory while keeping their divisibility pattern (a dim that is uneven on 8 ranks stays uneven on 4). Feed them to tracks 1 to 4 as seeds and as a mutation source.
 
 Oracle: whatever the consuming track uses; this track only changes inputs.
 
 Success criteria: at least 30 distinct harvested plans; each one runs clean through the training-step oracle on a known-good release, or yields a triaged finding; a campaign seeded from harvested plans reaches more strategy ops per hour than random placements (measured with `reach.py`-style counting under DTensor dispatch).
 
-### 6. Reverse fuzzing: a root-causing mode (`distfuzz.rca`)
+### 6. Reverse fuzzing: a root-causing mode (`trainfuzz.rca`)
 
 Goal: every finding comes out with its top suspect source lines, so a report needs a confirming patch instead of a manual hunt. Today this exists only as research code (`research/sbfl-2026-10/flip.py`, `sbfl.py`, `rank.py`; `research/vperturb-2026-11/`), and every one of the 43 recorded causes was found by reading code.
 
@@ -81,7 +81,7 @@ Oracle: the existing reference comparison per variant. Ground truth for evaluati
 
 Current evidence (research code): injected bugs, faulty line first for 16 of 47 with flips and 18 of 47 with value perturbation; real bugs used in the design, cause or applying decision in the top 3 for 3 of 5; held-out real bugs, 1 of 7 at top 1 (§16). The search region is the measured ceiling: the cause never entered it for 3 of the 7.
 
-Success criteria: (a) a `python -m distfuzz.rca <finding>` command that runs inside the existing Docker setup; (b) on the 23 bugs recorded since October (a held-out set the method was not tuned on), report top-1/top-5 against the branch-flip baseline; (c) no regression on the 47 injected bugs.
+Success criteria: (a) a `python -m trainfuzz.rca <finding>` command that runs inside the existing Docker setup; (b) on the 23 bugs recorded since October (a held-out set the method was not tuned on), report top-1/top-5 against the branch-flip baseline; (c) no regression on the 47 injected bugs.
 
 ## Reverse fuzzing improvements
 
@@ -95,7 +95,7 @@ Success criteria: (a) a `python -m distfuzz.rca <finding>` command that runs ins
 | R6 | Several seeds and more failing variants per bug, with ranks reported as a distribution | One seed and 3 failing variants per bug today | 0.5 day |
 | R7 | Families beyond DTensor ops: c10d collectives (with the C++ edge coverage build), DCP and the train profile | All evaluation so far is on DTensor operator families | 1-2 weeks |
 | R8 | A missing-statement catalog mined automatically from sibling handlers, instead of the hand-written one | The sibling-statement operator expressed the §17 fix but was designed knowing it; an automatic catalog removes that circularity | 2 days |
-| R9 | Integrate into reports: `distfuzz.repro` bundles and issue drafts get a "suspected cause" section with the top-5 lines and the repairing change | Closes the loop from finding to draft | 1 day |
+| R9 | Integrate into reports: `trainfuzz.repro` bundles and issue drafts get a "suspected cause" section with the top-5 lines and the repairing change | Closes the loop from finding to draft | 1 day |
 
 ## Oracle coverage
 

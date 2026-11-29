@@ -1,6 +1,6 @@
 # Repros
 
-Plain PyTorch scripts, no distfuzz imports. Run them in the Docker image (`make docker-shell`), not on a laptop host: several of them crash or hang on purpose.
+Plain PyTorch scripts, no trainfuzz imports. Run them in the Docker image (`make docker-shell`), not on a laptop host: several of them crash or hang on purpose.
 
 | Bug | Script | Run |
 |---|---|---|

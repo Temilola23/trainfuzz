@@ -16,16 +16,17 @@ All notable changes to this project are documented here. The format follows [Kee
 - Collectives oracle: `WRONG_RESULT` findings were named after the last call that mentioned the tensor, even one that only read it. They now name the earliest call whose output is wrong, from the reference model's record of which collective last wrote each value.
 
 ### Changed
-- License: MIT replaced with all rights reserved.
+- Renamed from distfuzz to trainfuzz: package, CLI, `TRAINFUZZ_*` environment variables and Docker image names. The old GitHub URL redirects.
+- License: Apache License 2.0 (all rights reserved before, MIT before that). NOTICE credits torchtitan, torchtune, accelerate and transformers, whose training setups the training profile models.
 - README: key terms, diagrams for the three fuzzers and the finding-to-report pipeline, a guide to reading fuzzer output, and an annotated repository layout.
 
 ## [0.1.0] - 2026-09-27
 
 ### Added
-- `distfuzz.collectives`: c10d/Gloo collective fuzzer with a single-process reference model, GUARD sentinel oracle, per-rank divergence, persistent rank executor and ddmin minimizer.
+- `trainfuzz.collectives`: c10d/Gloo collective fuzzer with a single-process reference model, GUARD sentinel oracle, per-rank divergence, persistent rank executor and ddmin minimizer.
 - `--fault` mode for the collectives fuzzer: lifecycle and fault ops, kill-survivor oracles, crash history and `replay`.
-- `distfuzz.dtensor`: DTensor differential fuzzer (DTensor vs plain tensors) on 1-D and 2-D meshes.
-- `distfuzz.dcp`: distributed checkpoint fuzzer that reloads checkpoints under a different world size and parallelism.
-- `distfuzz.repro`: syzbot-style repro bundles with reliability runs, release bisection and a static dashboard.
+- `trainfuzz.dtensor`: DTensor differential fuzzer (DTensor vs plain tensors) on 1-D and 2-D meshes.
+- `trainfuzz.dcp`: distributed checkpoint fuzzer that reloads checkpoints under a different world size and parallelism.
+- `trainfuzz.repro`: syzbot-style repro bundles with reliability runs, release bisection and a static dashboard.
 - Plain PyTorch repros for the verified bugs in `examples/repros/`.
 - CI: ruff, mypy, host tests on Python 3.10 and 3.12, multi-rank tests in Docker.

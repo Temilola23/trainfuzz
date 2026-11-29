@@ -6,11 +6,11 @@ Two of the 44 bugs in [Bugs found](../bugs.md) were found this way and need NCCL
 
 ## Output source
 
-The outputs below are recorded from GPU fuzz run 2 on 15 November 2026 (Kaggle 2 x T4, torch 2.14.0+cu130, CUDA 13.0, NCCL 2.30.7, driver 580.178.04, Python 3.13), not from a fresh run for this page. That run used the same fuzzers from the `feat/gpu-backend` branch (commit `866518f`) packed into the notebook, ran two arms for 85 and 80 minutes, and set non-blocking NCCL communicators for every process. The notebook in this repository differs in three ways: it clones distfuzz from GitHub, it adds the training-profile arm, and it no longer sets non-blocking mode globally. The harness has also changed since (see [What changed since the recorded run](#what-changed-since-the-recorded-run)). It has not run on Kaggle in exactly this form yet. A dry run of cells 3 to 8 on CPU, with the arms switched to Gloo and CPU, ran end to end on 24 November and wrote the summary and the tarball.
+The outputs below are recorded from GPU fuzz run 2 on 15 November 2026 (Kaggle 2 x T4, torch 2.14.0+cu130, CUDA 13.0, NCCL 2.30.7, driver 580.178.04, Python 3.13), not from a fresh run for this page. That run used the same fuzzers from the `feat/gpu-backend` branch (commit `866518f`) packed into the notebook, ran two arms for 85 and 80 minutes, and set non-blocking NCCL communicators for every process. The notebook in this repository differs in three ways: it clones trainfuzz from GitHub, it adds the training-profile arm, and it no longer sets non-blocking mode globally. The harness has also changed since (see [What changed since the recorded run](#what-changed-since-the-recorded-run)). It has not run on Kaggle in exactly this form yet. A dry run of cells 3 to 8 on CPU, with the arms switched to Gloo and CPU, ran end to end on 24 November and wrote the summary and the tarball.
 
 ## 1. Set up the notebook
 
-1. Download [`examples/kaggle/distfuzz_two_gpus.ipynb`](https://github.com/Temilola23/distfuzz/blob/main/examples/kaggle/distfuzz_two_gpus.ipynb).
+1. Download [`examples/kaggle/trainfuzz_two_gpus.ipynb`](https://github.com/Temilola23/trainfuzz/blob/main/examples/kaggle/trainfuzz_two_gpus.ipynb).
 2. On [kaggle.com](https://www.kaggle.com), choose Create > New Notebook, then File > Import Notebook, and upload it.
 3. In the notebook's settings panel, set Accelerator to GPU T4 x2 and turn Internet on. Kaggle asks for a verified phone number before it enables either.
 4. Choose Save Version > Save & Run All (Commit). A committed run keeps going after you close the tab, and its outputs under `/kaggle/working` stay downloadable from the version's Output tab.
@@ -29,12 +29,12 @@ Set an arm to 0 to skip it. With the defaults the run takes about 2.5 hours of K
 | Cell | Does |
 |---|---|
 | 1 | Prints `nvidia-smi`, installs torch 2.14.0 for the driver's CUDA version (cu130 on driver 580 or newer, cu126 otherwise) and checks that two GPUs are visible. |
-| 2 | Clones distfuzz and records the commit. The fuzzers import it through `PYTHONPATH`, so no `pip install` and no kernel restart. |
+| 2 | Clones trainfuzz and records the commit. The fuzzers import it through `PYTHONPATH`, so no `pip install` and no kernel restart. |
 | 3 | Budget, seeds, and a runner that starts each fuzzer as a subprocess with a hard time cap and kills leftover rank processes so they do not hold the GPUs. |
 | 4 | 30-second smoke tests of NCCL collectives and DTensor on CUDA. If NCCL fails, it retries once with `NCCL_P2P_DISABLE=1`, the usual fix on dual-T4 machines. |
-| 5 | `python -m distfuzz.collectives fuzz --mode random --backend nccl --world-size 2 --gen-diverge 0.25` |
-| 6 | `python -m distfuzz.dtensor fuzz --device cuda --world-size 2 --mode guided` |
-| 7 | `python -m distfuzz.dcp fuzz --profile train --device cuda --max-w 2 --timeout 60 --known-rate 0.05`, with `DCP_PG_TIMEOUT=120` |
+| 5 | `python -m trainfuzz.collectives fuzz --mode random --backend nccl --world-size 2 --gen-diverge 0.25` |
+| 6 | `python -m trainfuzz.dtensor fuzz --device cuda --world-size 2 --mode guided` |
+| 7 | `python -m trainfuzz.dcp fuzz --profile train --device cuda --max-w 2 --timeout 60 --known-rate 0.05`, with `DCP_PG_TIMEOUT=120` |
 | 8 | Prints every arm's signatures and writes `/kaggle/working/gpufuzz.tgz`. |
 
 The same commands work on any machine with two CUDA GPUs; drop the notebook and run them in a shell.
@@ -91,7 +91,7 @@ The DTensor arm prints a JSON statistics line and the non-trivial signatures. Ev
    ...
 ```
 
-Signatures from NCCL runs start with `nccl:`. In this run most value signatures were contamination: the §76 error in DTensor's `Shard(i) -> Shard(j)` redistribution left later programs on the same ranks with wrong values. Triage each value signature by replaying its program on CPU with the `distfuzz:cpu` image. §70 to §73, including the `mse_loss` gradient in the README, came out of the first GPU run's DTensor arm this way and reproduce on CPU.
+Signatures from NCCL runs start with `nccl:`. In this run most value signatures were contamination: the §76 error in DTensor's `Shard(i) -> Shard(j)` redistribution left later programs on the same ranks with wrong values. Triage each value signature by replaying its program on CPU with the `trainfuzz:cpu` image. §70 to §73, including the `mse_loss` gradient in the README, came out of the first GPU run's DTensor arm this way and reproduce on CPU.
 
 ## 6. Download and read the results
 
@@ -99,12 +99,12 @@ Signatures from NCCL runs start with `nccl:`. In this run most value signatures 
 
 | Path | Contents |
 |---|---|
-| `env.txt` | torch, CUDA and NCCL versions, the driver, the distfuzz commit, the seeds and minutes |
+| `env.txt` | torch, CUDA and NCCL versions, the driver, the trainfuzz commit, the seeds and minutes |
 | `SUMMARY.json` | final statistics and signatures for every arm |
 | `collectives_nccl/` | `findings/<id>.json` per signature (with `backend` and `device` fields), `stats.jsonl`, `unconfirmed.jsonl` (timeouts that did not recur at the longer confirm timeout), per-rank `logs/` |
 | `dtensor_cuda/`, `train_cuda/` | `findings.jsonl`, `stats.jsonl`, per-rank `logs/` |
 
-`minimize` and `replay` in the collectives fuzzer run on Gloo only, so reproduce an NCCL finding by hand: copy the program from its finding file, check whether it also fails on Gloo with `python -m distfuzz.collectives minimize` in the CPU image, and if it does not, write a short script that runs the same calls on two GPUs.
+`minimize` and `replay` in the collectives fuzzer run on Gloo only, so reproduce an NCCL finding by hand: copy the program from its finding file, check whether it also fails on Gloo with `python -m trainfuzz.collectives minimize` in the CPU image, and if it does not, write a short script that runs the same calls on two GPUs.
 
 ## What changed since the recorded run
 

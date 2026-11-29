@@ -3,11 +3,11 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "distfuzz"
+name = "trainfuzz"
 version = "0.1.0"
 description = "Fuzzers for torch.distributed, DTensor and distributed checkpointing"
 readme = "README.md"
-license = { text = "Proprietary. All rights reserved." }
+license = { text = "Apache-2.0" }
 authors = [{ name = "Temilola Olowolayemo" }]
 requires-python = ">=3.10"
 dependencies = ["torch>=2.4", "numpy>=1.24"]
@@ -19,7 +19,7 @@ dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.7"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-"distfuzz.repro" = ["Dockerfile.torch"]
+"trainfuzz.repro" = ["Dockerfile.torch"]
 
 [tool.ruff]
 line-length = 120
@@ -33,8 +33,8 @@ ignore = ["C408", "B905"]
 
 [tool.ruff.lint.per-file-ignores]
 # emitted repro source and report HTML are string templates
-"src/distfuzz/repro/{gen_distfuzz,gen_dtensor,render}.py" = ["E501"]
-"src/distfuzz/compile/repro.py" = ["E501"]
+"src/trainfuzz/repro/{gen_trainfuzz,gen_dtensor,render}.py" = ["E501"]
+"src/trainfuzz/compile/repro.py" = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

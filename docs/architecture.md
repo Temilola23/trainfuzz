@@ -1,6 +1,6 @@
 # Architecture
 
-This page is for people who want to change distfuzz or compare it with other fuzzers. To use it, start with the [README](https://github.com/Temilola23/distfuzz#readme) or the [worked examples](examples/index.md).
+This page is for people who want to change trainfuzz or compare it with other fuzzers. To use it, start with the [README](https://github.com/Temilola23/trainfuzz#readme) or the [worked examples](examples/index.md).
 
 ## Components
 
@@ -8,13 +8,13 @@ Every fuzzer is differential. It runs the same program through the distributed A
 
 | Package | Target | Oracle |
 |---|---|---|
-| `distfuzz.collectives` | c10d collectives and point-to-point calls on Gloo (CPU) or NCCL (CUDA), with per-rank divergence and uneven shapes | A single-process model of all ranks predicts every tensor on every rank. Sentinel cells around each buffer catch writes outside a view. Also: crash, hang, error on a valid program, silent acceptance of an invalid one. `--cross-backend` runs each program on a second backend and reports where the two disagree. |
-| `distfuzz.collectives --fault` | Lifecycle and fault ops on top of the above: drop a `Work` before `wait()`, wait twice, destroy or abort a group, resize or free a tensor while an async collective uses it, SIGKILL a rank mid-collective | Crash and hang oracles only. A rank the program kills on purpose is expected to die; a surviving rank that dies with SIGSEGV or SIGABRT is a finding. Gloo only. |
-| `distfuzz.dtensor` | DTensor ops (more than 540 of the 632 aten ops with a sharding strategy on torch 2.14), Shard, Replicate and Partial placements on 1-D and 2-D meshes, autograd | `full_tensor()` must equal the same program on plain tensors; also shapes, local shard shapes, gradients, and whether all ranks raise the same error. A per-rank watchdog names each hang by where the ranks are stuck. |
-| `distfuzz.compile` | `torch.compile` (aot_eager, inductor) over DTensor programs and over small FSDP2, TP and FSDP2+TP models | Each program runs four ways: plain eager, DTensor eager, plain compiled, DTensor compiled. A finding is a difference that only the compiled DTensor run shows. |
-| `distfuzz.dcp` | `torch.distributed.checkpoint` save and load, `get_state_dict` and `set_state_dict`, across FSDP2, TP, HSDP, DDP and 2-D meshes | Checkpoints are reloaded into a poisoned model under a different world size and parallelism; loaded state must match saved state bitwise, and training must match an unsharded reference. |
-| `distfuzz.dcp --profile train` | Whole training steps built from production templates (torchtitan, torchtune, Hugging Face, accelerate, Lightning): forward, backward, clipping, optimizer step, accumulation, pipeline schedules, checkpoint and resume on a different layout | The same single-process reference per step (loss, gradient norm, parameters, optimizer state), plus hang location per rank, errors on some ranks only, and checkpoint round trips. |
-| `distfuzz.repro` | Any finding or repro script | syzbot-style bundle: reliability over N fresh containers, bisection across releases 2.4.1 to 2.14.0 and a pinned nightly, pinned Dockerfile, report, dashboard. |
+| `trainfuzz.collectives` | c10d collectives and point-to-point calls on Gloo (CPU) or NCCL (CUDA), with per-rank divergence and uneven shapes | A single-process model of all ranks predicts every tensor on every rank. Sentinel cells around each buffer catch writes outside a view. Also: crash, hang, error on a valid program, silent acceptance of an invalid one. `--cross-backend` runs each program on a second backend and reports where the two disagree. |
+| `trainfuzz.collectives --fault` | Lifecycle and fault ops on top of the above: drop a `Work` before `wait()`, wait twice, destroy or abort a group, resize or free a tensor while an async collective uses it, SIGKILL a rank mid-collective | Crash and hang oracles only. A rank the program kills on purpose is expected to die; a surviving rank that dies with SIGSEGV or SIGABRT is a finding. Gloo only. |
+| `trainfuzz.dtensor` | DTensor ops (more than 540 of the 632 aten ops with a sharding strategy on torch 2.14), Shard, Replicate and Partial placements on 1-D and 2-D meshes, autograd | `full_tensor()` must equal the same program on plain tensors; also shapes, local shard shapes, gradients, and whether all ranks raise the same error. A per-rank watchdog names each hang by where the ranks are stuck. |
+| `trainfuzz.compile` | `torch.compile` (aot_eager, inductor) over DTensor programs and over small FSDP2, TP and FSDP2+TP models | Each program runs four ways: plain eager, DTensor eager, plain compiled, DTensor compiled. A finding is a difference that only the compiled DTensor run shows. |
+| `trainfuzz.dcp` | `torch.distributed.checkpoint` save and load, `get_state_dict` and `set_state_dict`, across FSDP2, TP, HSDP, DDP and 2-D meshes | Checkpoints are reloaded into a poisoned model under a different world size and parallelism; loaded state must match saved state bitwise, and training must match an unsharded reference. |
+| `trainfuzz.dcp --profile train` | Whole training steps built from production templates (torchtitan, torchtune, Hugging Face, accelerate, Lightning): forward, backward, clipping, optimizer step, accumulation, pipeline schedules, checkpoint and resume on a different layout | The same single-process reference per step (loss, gradient norm, parameters, optimizer state), plus hang location per rank, errors on some ranks only, and checkpoint round trips. |
+| `trainfuzz.repro` | Any finding or repro script | syzbot-style bundle: reliability over N fresh containers, bisection across releases 2.4.1 to 2.14.0 and a pinned nightly, pinned Dockerfile, report, dashboard. |
 
 ## The loop
 
@@ -35,7 +35,7 @@ flowchart TB
     O -->|new coverage| K
     O -->|new signature| F[(findings)]
     F --> MIN[ddmin minimizer] --> RP[standalone repro.py]
-    RP --> B[distfuzz.repro: reliability, bisection, bundle]
+    RP --> B[trainfuzz.repro: reliability, bisection, bundle]
 ```
 
 ### What each fuzzer generates and checks
@@ -70,14 +70,14 @@ flowchart LR
 
 The design follows [syzkaller](https://github.com/google/syzkaller): programs are generated from typed API descriptions, run on a persistent set of worker processes, judged by oracles, deduplicated, minimized and turned into standalone repros.
 
-| syzkaller | distfuzz | Gap |
+| syzkaller | trainfuzz | Gap |
 |---|---|---|
 | syzlang descriptions, typed resources | `collectives/desc.py` (resources `tensor`, `group`, `work`, `list`); `dtensor/gen.py` op templates; `dcp/templates.py` training templates with their source lines in each production stack | A Python table, not a language; no extraction from docs or OpInfo |
 | `prog/` generation and mutation | `prog.py`, `gen.py`: insert, remove, mutate argument, splice, plus `diverge` (one rank skips or changes a call) | No learned choice table (`prog/prio.go`) |
 | executor with fork server | Persistent rank processes, fresh process group per program, restart on hang or crash; about 17 times faster than a fresh world per program | One session at a time |
 | kcov coverage | `sys.monitoring` line coverage of `torch/distributed`; with `--signal cxx`, SanitizerCoverage edge counters in Gloo and c10d from an instrumented build (`docker/Dockerfile.cov`) | C++ coverage needs a 1 to 2 hour source build |
 | KASAN | Sentinel-cell oracle; differential reference models | No sanitizer build of Gloo or c10d |
-| `pkg/repro`, `pkg/bisect`, syzbot dashboard | ddmin minimizers, `distfuzz.repro` (reliability, release bisection, static dashboard) | Release-level bisection only, no commit bisection |
+| `pkg/repro`, `pkg/bisect`, syzbot dashboard | ddmin minimizers, `trainfuzz.repro` (reliability, release bisection, static dashboard) | Release-level bisection only, no commit bisection |
 
 ## Key terms
 
@@ -104,14 +104,14 @@ The design follows [syzkaller](https://github.com/google/syzkaller): programs ar
 `docker/Dockerfile.cov` builds PyTorch v2.14.0 from source with clang and SanitizerCoverage in Gloo and c10d only (128,324 edges; about 20 GB of memory and 1 to 2 hours to build). `--signal cxx` reads the counters in every rank. In guided mode a program with new C++ features is re-run twice; features a re-run does not reproduce are dropped and ignored from then on, and the program is shrunk to the calls the new features need before it enters the corpus.
 
 ```bash
-docker build -f docker/Dockerfile.cov -t distfuzz:cov .
-docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" distfuzz:cov \
-  python -m distfuzz.collectives fuzz --mode guided --signal cxx --minutes 10 --out runs/cxx
+docker build -f docker/Dockerfile.cov -t trainfuzz:cov .
+docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" trainfuzz:cov \
+  python -m trainfuzz.collectives fuzz --mode guided --signal cxx --minutes 10 --out runs/cxx
 ```
 
 ## Status and limitations
 
-distfuzz is a capstone research prototype. What holds up:
+trainfuzz is a capstone research prototype. What holds up:
 
 - The oracles. The collectives reference model is checked cell by cell against real Gloo by more than a hundred multi-rank tests, and the sentinel oracle turns "wrong result" into "writes outside the view".
 - Findings minimize to a few calls and reproduce deterministically.
@@ -121,17 +121,17 @@ What does not, yet:
 
 - Coverage guidance does not beat random generation. Python line coverage saturates within minutes and cannot see the C++ where the Gloo bugs live. With C++ coverage, random generation still reached more stable edges in a 5-seed, 10-minute comparison.
 - A single-op property test of about 250 lines rediscovers several of the headline DTensor bugs. The multi-call program machinery matters most for rank divergence, checkpoints and training steps.
-- The collectives fuzz loop does not reload its corpus between runs. `distfuzz.repro` measures reliability after the fact.
+- The collectives fuzz loop does not reload its corpus between runs. `trainfuzz.repro` measures reliability after the fact.
 - `minimize`, `replay`, `campaign` and `bench` in the collectives fuzzer run on Gloo only. NCCL findings are reproduced by hand.
 - Campaigns so far ran 5 minutes to 8 hours on 3 to 6 CPUs, and about 3 hours on two T4 GPUs.
 
-[BACKLOG.md](https://github.com/Temilola23/distfuzz/blob/main/BACKLOG.md) has the roadmap in priority order.
+[BACKLOG.md](https://github.com/Temilola23/trainfuzz/blob/main/BACKLOG.md) has the roadmap in priority order.
 
 ## Repository layout
 
 ```
-distfuzz/
-├── src/distfuzz/
+trainfuzz/
+├── src/trainfuzz/
 │   ├── collectives/   c10d fuzzer: desc.py (API descriptions), prog.py (generator, mutator),
 │   │                  tensors.py (inputs with sentinel cells), reference.py (single-process model),
 │   │                  executor.py (persistent ranks), oracle.py, fuzzer.py, minimize.py, replay.py,

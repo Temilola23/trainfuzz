@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from distfuzz.collectives import campaign
-from distfuzz.collectives import fuzzer as fuzzer_mod
+from trainfuzz.collectives import campaign
+from trainfuzz.collectives import fuzzer as fuzzer_mod
 
 A, B, C = "WRONG_RESULT|all_reduce|float32", "HANG|all_gather", "CRASH|broadcast|SIGSEGV"
 

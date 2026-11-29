@@ -9,8 +9,8 @@ Time: about 25 minutes. Output below is from fresh runs on 24 November 2026 (tor
 ## 1. Run a campaign
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g -e DCP_PG_TIMEOUT=600 -v "$PWD/runs:/src/runs" distfuzz:cpu \
-  python -m distfuzz.dcp fuzz --profile train --minutes 6 --timeout 30 --seed 11 --out runs/train
+docker run --rm --memory 3g --cpus 4 --shm-size 1g -e DCP_PG_TIMEOUT=600 -v "$PWD/runs:/src/runs" trainfuzz:cpu \
+  python -m trainfuzz.dcp fuzz --profile train --minutes 6 --timeout 30 --seed 11 --out runs/train
 ```
 
 `--timeout 30` is how long a training segment may run before the harness calls it hung and dumps every rank's stack. `DCP_PG_TIMEOUT=600` keeps the process group's own timeout out of the way, so a stuck collective is reported with its location.
@@ -60,11 +60,11 @@ The `STATE_MISMATCH` is a single parameter off by 4.6e-5 in a run with an MoE bl
 
 ## 3. Skip what is already known
 
-`src/distfuzz/dcp/known.py` holds a predictor that looks at a scenario before it runs and names the known bugs it is likely to hit. Above, it named six of the seven findings in advance (`pred_hit: 6`). With `--known-rate 0.05`, a flagged scenario runs only 5 % of the time, so the campaign spends its budget elsewhere while regressions can still show up:
+`src/trainfuzz/dcp/known.py` holds a predictor that looks at a scenario before it runs and names the known bugs it is likely to hit. Above, it named six of the seven findings in advance (`pred_hit: 6`). With `--known-rate 0.05`, a flagged scenario runs only 5 % of the time, so the campaign spends its budget elsewhere while regressions can still show up:
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g -e DCP_PG_TIMEOUT=600 -v "$PWD/runs:/src/runs" distfuzz:cpu \
-  python -m distfuzz.dcp fuzz --profile train --known-rate 0.05 --minutes 6 --timeout 30 --seed 11 --out runs/train-skip
+docker run --rm --memory 3g --cpus 4 --shm-size 1g -e DCP_PG_TIMEOUT=600 -v "$PWD/runs:/src/runs" trainfuzz:cpu \
+  python -m trainfuzz.dcp fuzz --profile train --known-rate 0.05 --minutes 6 --timeout 30 --seed 11 --out runs/train-skip
 ```
 
 ```
@@ -79,8 +79,8 @@ Same seed and budget: 239 training runs instead of 113, and no time lost in know
 `minimize` replays each matching finding and shrinks the scenario (fewer segments, steps and blocks, smaller layers, fewer options) while the kind, phase and message stay the same:
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g -e DCP_PG_TIMEOUT=600 -v "$PWD/runs:/src/runs" distfuzz:cpu \
-  python -m distfuzz.dcp minimize runs/train/findings.jsonl runs/train-min "clip:inf"
+docker run --rm --memory 3g --cpus 4 --shm-size 1g -e DCP_PG_TIMEOUT=600 -v "$PWD/runs:/src/runs" trainfuzz:cpu \
+  python -m trainfuzz.dcp minimize runs/train/findings.jsonl runs/train-min "clip:inf"
 ```
 
 It took 61 replays. The result in `runs/train-min/minimized.jsonl` is about as small as a training run gets:
@@ -95,32 +95,32 @@ It took 61 replays. The result in `runs/train-min/minimized.jsonl` is about as s
 
 An embedding of one token and a one-output head, FSDP2 on two ranks, one SGD step with inf-norm clipping through plain `torch.nn.utils.clip_grad_norm_`. With a single row, one of the two ranks holds an empty shard of each parameter.
 
-`minimize` also writes `runs/train-min/TRAIN_PARTIAL_ERR_..._0.py`, a standalone script with the harness inlined and no distfuzz imports (exit code 1 means it reproduced):
+`minimize` also writes `runs/train-min/TRAIN_PARTIAL_ERR_..._0.py`, a standalone script with the harness inlined and no trainfuzz imports (exit code 1 means it reproduced):
 
 ```
-DISTFUZZ_PHASE rank=0 phase=train:bwd
-DISTFUZZ_PHASE rank=1 phase=train:bwd
-DISTFUZZ_PHASE rank=0 phase=train:clip
-DISTFUZZ_PHASE rank=1 phase=train:clip
-DISTFUZZ_ERR rank=1 phase=train:clip msg=RuntimeError: _foreach_norm cannot compute the infinity norm on an empty tensor because the operation does not have an identity
-DISTFUZZ_ERR rank=0 phase=train:clip msg=RuntimeError: [PATH:N] Timed out waiting Nms for recv operation to complete
+TRAINFUZZ_PHASE rank=0 phase=train:bwd
+TRAINFUZZ_PHASE rank=1 phase=train:bwd
+TRAINFUZZ_PHASE rank=0 phase=train:clip
+TRAINFUZZ_PHASE rank=1 phase=train:clip
+TRAINFUZZ_ERR rank=1 phase=train:clip msg=RuntimeError: _foreach_norm cannot compute the infinity norm on an empty tensor because the operation does not have an identity
+TRAINFUZZ_ERR rank=0 phase=train:clip msg=RuntimeError: [PATH:N] Timed out waiting Nms for recv operation to complete
 ```
 
 Rank 1 raised inside the norm. Rank 0 had already entered the all-reduce of the norm and waited until Gloo's 30-second timeout.
 
 ## 5. Check one configuration
 
-`python -m distfuzz.dcp run SCENARIO.json` replays a single scenario and exits with 1 if anything differs from the single-process run. Save the minimized scenario as `clip_inf.json`, copy it to `clip_2.json` with `"norm": 2`, and run both:
+`python -m trainfuzz.dcp run SCENARIO.json` replays a single scenario and exits with 1 if anything differs from the single-process run. Save the minimized scenario as `clip_inf.json`, copy it to `clip_2.json` with `"norm": 2`, and run both:
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" distfuzz:cpu \
-  python -m distfuzz.dcp run runs/train-min/clip_2.json
+docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" trainfuzz:cpu \
+  python -m trainfuzz.dcp run runs/train-min/clip_2.json
 ```
 
 ```
-DISTFUZZ_PHASE rank=0 phase=train:clip
-DISTFUZZ_PHASE rank=1 phase=train:clip
-DISTFUZZ_PHASE rank=0 phase=train:opt
+TRAINFUZZ_PHASE rank=0 phase=train:clip
+TRAINFUZZ_PHASE rank=1 phase=train:clip
+TRAINFUZZ_PHASE rank=0 phase=train:opt
 ...
 segment 0: w=2 par=fsdp steps=1 -> ok
 ```
@@ -144,7 +144,7 @@ The generator in `dcp/train_gen.py` is the authority on which combinations are v
 `examples/repros/train/clip_inf_empty_shard.py` shows the bug without the harness: two `Linear` layers under `fully_shard` on 4 ranks, compared with a single process.
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g distfuzz:cpu python examples/repros/train/clip_inf_empty_shard.py
+docker run --rm --memory 3g --cpus 4 --shm-size 1g trainfuzz:cpu python examples/repros/train/clip_inf_empty_shard.py
 ```
 
 ```

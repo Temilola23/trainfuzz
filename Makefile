@@ -1,4 +1,4 @@
-IMAGE ?= distfuzz:cpu
+IMAGE ?= trainfuzz:cpu
 LIMITS ?= --memory 3g --cpus 4
 DOCKER_RUN = docker run --rm $(LIMITS) --shm-size 1g $(IMAGE)
 
@@ -36,7 +36,7 @@ docker-shell: docker
 ROUNDS ?= 6
 campaign: docker
 	docker run --rm $(LIMITS) --shm-size 1g -v $(CURDIR)/runs:/src/runs $(IMAGE) \
-		python -m distfuzz.collectives campaign --rounds $(ROUNDS) --minutes 10 --out /src/runs/campaign
+		python -m trainfuzz.collectives campaign --rounds $(ROUNDS) --minutes 10 --out /src/runs/campaign
 
 clean:
 	find . -type d -name __pycache__ -prune -exec rm -rf {} +

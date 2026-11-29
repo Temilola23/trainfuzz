@@ -2,7 +2,7 @@
 
 import pytest
 
-from distfuzz.collectives.fuzzer import Fuzzer
+from trainfuzz.collectives.fuzzer import Fuzzer
 
 
 def T(dtype="float32", shape=(2,)):

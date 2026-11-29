@@ -2,8 +2,8 @@
 
 import pytest
 
-from distfuzz.collectives.fuzzer import Fuzzer
-from distfuzz.collectives.prog import has_divergence
+from trainfuzz.collectives.fuzzer import Fuzzer
+from trainfuzz.collectives.prog import has_divergence
 
 
 def T():

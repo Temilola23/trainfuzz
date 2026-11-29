@@ -4,7 +4,7 @@ import pytest
 
 
 def pytest_collection_modifyitems(config, items):
-    if os.environ.get("DISTFUZZ_MULTIRANK") == "1":
+    if os.environ.get("TRAINFUZZ_MULTIRANK") == "1":
         return
     skip = pytest.mark.skip(reason="starts several torch.distributed ranks; run inside Docker with `make docker-test`")
     for item in items:

@@ -4,8 +4,8 @@ import pytest
 import torch
 from ranks import run_cases
 
-from distfuzz.collectives import tensors as T
-from distfuzz.collectives.reference import op_ok, reduce_vals
+from trainfuzz.collectives import tensors as T
+from trainfuzz.collectives.reference import op_ok, reduce_vals
 
 pytestmark = pytest.mark.multirank
 
@@ -47,7 +47,7 @@ def case_a2a_uneven(rank, world):
     """all_to_all_single with a split matrix, checked against semantics.a2a_shapes + the reference's chunking."""
     import torch.distributed as dist
 
-    from distfuzz.collectives.semantics import a2a_shapes
+    from trainfuzz.collectives.semantics import a2a_shapes
 
     M = [[2, 0, 1, 3], [1, 1, 1, 1], [0, 2, 0, 2], [3, 1, 2, 0]]
     args = {"inspec": {"shape": [0, 2]}, "matrix": M, "even": False}
@@ -78,7 +78,7 @@ def case_subgroup_group_root(rank, world):
     """broadcast with group_src on new_subgroups(2): root resolves per subgroup (semantics.resolve_root)."""
     import torch.distributed as dist
 
-    from distfuzz.collectives.semantics import resolve_root
+    from trainfuzz.collectives.semantics import resolve_root
 
     cur, subs = dist.new_subgroups(2)
     members = sorted(dist.get_process_group_ranks(cur))
@@ -218,7 +218,7 @@ def test_all_reduce_matches_reference_when_torch_accepts(R, dt, op):
 
 @pytest.mark.parametrize("dt", ["float16", "bfloat16", "float32"])
 def test_all_reduce_product_randn_within_oracle_tolerance(R, dt):
-    from distfuzz.collectives.oracle import close
+    from trainfuzz.collectives.oracle import close
 
     per = R[f"allreduce_randn/{dt}/PRODUCT"]
     assert _ok(per)

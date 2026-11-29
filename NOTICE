@@ -1,0 +1,22 @@
+trainfuzz
+Copyright 2026 Temilola Olowolayemo
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The training setups in src/trainfuzz/dcp follow the structure, defaults and
+names of the projects below. Each entry in src/trainfuzz/dcp/templates.py (SRC)
+gives the file, line range and commit it was modeled on.
+
+  torchtitan    https://github.com/pytorch/torchtitan
+                BSD 3-Clause License, (c) Meta Platforms, Inc. and affiliates.
+                Full text: licenses/torchtitan-LICENSE
+
+  torchtune     https://github.com/pytorch/torchtune
+                BSD 3-Clause License, Copyright 2024 Meta.
+                Full text: licenses/torchtune-LICENSE
+
+  accelerate    https://github.com/huggingface/accelerate
+                Apache License 2.0 (text in LICENSE)
+
+  transformers  https://github.com/huggingface/transformers
+                Apache License 2.0 (text in LICENSE)

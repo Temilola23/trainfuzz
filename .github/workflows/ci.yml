@@ -50,9 +50,9 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
-          tags: distfuzz:cpu
+          tags: trainfuzz:cpu
           load: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Multi-rank tests in Docker (hosted runners have 2 CPUs)
-        run: docker run --rm --memory 3g --cpus 2 --shm-size 1g distfuzz:cpu python -m pytest -m multirank
+        run: docker run --rm --memory 3g --cpus 2 --shm-size 1g trainfuzz:cpu python -m pytest -m multirank

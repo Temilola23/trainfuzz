@@ -11,5 +11,5 @@ COPY src src
 RUN pip install --no-cache-dir -e ".[dev]"
 COPY . .
 
-ENV DISTFUZZ_MULTIRANK=1 PYTHONUNBUFFERED=1
+ENV TRAINFUZZ_MULTIRANK=1 PYTHONUNBUFFERED=1
 CMD ["python", "-m", "pytest", "-m", "multirank"]

@@ -1,10 +1,10 @@
-# Contributing to distfuzz
+# Contributing to trainfuzz
 
 ## Development setup
 
 ```bash
-git clone https://github.com/Temilola23/distfuzz.git
-cd distfuzz
+git clone https://github.com/Temilola23/trainfuzz.git
+cd trainfuzz
 python -m venv .venv && source .venv/bin/activate
 pip install torch --index-url https://download.pytorch.org/whl/cpu
 pip install -e ".[dev]"
@@ -13,7 +13,7 @@ pip install -e ".[dev]"
 Docker is needed for anything that starts more than one rank:
 
 ```bash
-make docker        # builds distfuzz:cpu (python 3.12, torch 2.14.0 CPU)
+make docker        # builds trainfuzz:cpu (python 3.12, torch 2.14.0 CPU)
 make docker-test   # multi-rank tests inside the container
 ```
 
@@ -24,7 +24,7 @@ make docker-test   # multi-rank tests inside the container
 | Unit tests, reference model, generators, lint | host (`make check`) |
 | Anything that calls `init_process_group` with more than one rank: multi-rank tests, fuzz campaigns, repros | Docker only, with `--memory 3g --cpus 4` or tighter |
 
-Multi-rank Gloo runs crash on purpose (that is what the fuzzer looks for). On a laptop host a crashing rank can bring up OS crash dialogs and starve the machine, so keep them in a container. Tests that start ranks carry `@pytest.mark.multirank` and are skipped unless `DISTFUZZ_MULTIRANK=1`, which the image sets.
+Multi-rank Gloo runs crash on purpose (that is what the fuzzer looks for). On a laptop host a crashing rank can bring up OS crash dialogs and starve the machine, so keep them in a container. Tests that start ranks carry `@pytest.mark.multirank` and are skipped unless `TRAINFUZZ_MULTIRANK=1`, which the image sets.
 
 ## Branches
 
@@ -69,7 +69,7 @@ Scopes: `collectives`, `faults`, `dtensor`, `dcp`, `repro`, `examples`. The body
 
 A fuzzer signature is not a bug report. Before a finding is called a bug in this repo (README table, `BACKLOG.md`, an issue):
 
-1. It reproduces from a plain PyTorch script with no distfuzz imports, in a fresh container.
+1. It reproduces from a plain PyTorch script with no trainfuzz imports, in a fresh container.
 2. It is not a fuzzer artifact: reference model, input construction or tolerance.
 3. It is not documented behaviour.
 4. It was checked on the latest release and on a nightly, and the upstream tracker was searched for duplicates.

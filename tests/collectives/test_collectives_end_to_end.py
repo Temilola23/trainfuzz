@@ -1,10 +1,10 @@
 import pytest
 import torch
 
-from distfuzz.collectives.executor import run_once
-from distfuzz.collectives.oracle import classify
-from distfuzz.collectives.semantics import salt
-from distfuzz.collectives.tensors import expected_initial
+from trainfuzz.collectives.executor import run_once
+from trainfuzz.collectives.oracle import classify
+from trainfuzz.collectives.semantics import salt
+from trainfuzz.collectives.tensors import expected_initial
 
 pytestmark = pytest.mark.multirank
 
@@ -250,7 +250,7 @@ def test_TP_agit_stack_form_rejected_by_gloo_contradicts_docs():
 
 def test_ISO_session_survives_timeout_desync():
     """Executor isolation: a program in which two ranks time out must not poison the next valid program."""
-    from distfuzz.collectives.executor import Session
+    from trainfuzz.collectives.executor import Session
 
     s = Session(4, timeout=1.0, coverage=False)
     s.start()

@@ -4,11 +4,11 @@ import random
 
 import pytest
 
-from distfuzz.dcp.blocks import chunk_sizes
-from distfuzz.dcp.fuzz import axis_tags, hang_finding, signature
-from distfuzz.dcp.templates import SRC, TEMPLATES, provenance
-from distfuzz.dcp.train_gen import TrainGen
-from distfuzz.dcp.world import stack_location
+from trainfuzz.dcp.blocks import chunk_sizes
+from trainfuzz.dcp.fuzz import axis_tags, hang_finding, signature
+from trainfuzz.dcp.templates import SRC, TEMPLATES, provenance
+from trainfuzz.dcp.train_gen import TrainGen
+from trainfuzz.dcp.world import stack_location
 
 
 def scenarios(n, seed=0, max_w=4):
@@ -134,15 +134,15 @@ Current thread 0x00007e (most recent call first):
   File "/x/torch/distributed/distributed_c10d.py", line 2913 in broadcast
   File "/x/torch/distributed/checkpoint/state_dict.py", line 609 in _broadcast_state_dict
   File "/x/torch/distributed/checkpoint/state_dict.py", line 1537 in set_state_dict
-  File "/src/distfuzz/dcp/runtime.py", line 600 in load_ckpt
-  File "/src/distfuzz/dcp/worker.py", line 73 in main
+  File "/src/trainfuzz/dcp/runtime.py", line 600 in load_ckpt
+  File "/src/trainfuzz/dcp/worker.py", line 73 in main
 """
     assert stack_location(dump) == "state_dict.py:set_state_dict > distributed_c10d.py:broadcast"
 
 
 def test_clip_variants_agree_on_plain_tensors():
     torch = pytest.importorskip("torch")
-    from distfuzz.dcp.blocks import clip_grads
+    from trainfuzz.dcp.blocks import clip_grads
 
     for norm in (2.0, 1.0, "inf", 3.0):
         got = []
@@ -157,7 +157,7 @@ def test_clip_variants_agree_on_plain_tensors():
 
 def test_moe_routes_every_token_once():
     torch = pytest.importorskip("torch")
-    from distfuzz.dcp.blocks import MoE
+    from trainfuzz.dcp.blocks import MoE
 
     torch.manual_seed(0)
     b = dict(E=4, topk=2, eh=3, score="softmax", route_norm=True, shared=False)

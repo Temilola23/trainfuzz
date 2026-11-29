@@ -1,10 +1,10 @@
-site_name: distfuzz
+site_name: trainfuzz
 site_description: Differential fuzzers for distributed PyTorch
-site_url: https://temilola23.github.io/distfuzz/
-repo_url: https://github.com/Temilola23/distfuzz
-repo_name: Temilola23/distfuzz
+site_url: https://temilola23.github.io/trainfuzz/
+repo_url: https://github.com/Temilola23/trainfuzz
+repo_name: Temilola23/trainfuzz
 edit_uri: edit/main/docs/
-copyright: All rights reserved. See LICENSE.
+copyright: Copyright 2026 Temilola Olowolayemo. Apache License 2.0.
 
 theme:
   name: material

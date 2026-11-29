@@ -1,6 +1,6 @@
 # Bugs found
 
-distfuzz has produced 44 verified bug entries in PyTorch 2.14.0's distributed layer. Each entry has a standalone script that reproduces it with no distfuzz imports, and a cause located at a source line. For all but a few, a patch at that line makes the failure go away. All but two (§75 and §76, which need NCCL) also reproduce on a November 2026 nightly build.
+trainfuzz has produced 44 verified bug entries in PyTorch 2.14.0's distributed layer. Each entry has a standalone script that reproduces it with no trainfuzz imports, and a cause located at a source line. For all but a few, a patch at that line makes the failure go away. All but two (§75 and §76, which need NCCL) also reproduce on a November 2026 nightly build.
 
 Upstream status comes from searches of the pytorch/pytorch issue and pull request trackers. Thirty-four entries matched no issue or pull request. For three more a pull request describes or would fix the same mechanism, and for one (§53) the fix of a closed issue left this case out. Six extend an open issue. None of these bugs has been filed upstream yet; filing is in progress, and this page will link the reports once they exist.
 
@@ -76,7 +76,7 @@ The section numbers (§) are the project's verification log numbers and appear i
 
 ## Repro scripts in this repository
 
-These entries have a plain PyTorch script under [`examples/repros/`](https://github.com/Temilola23/distfuzz/tree/main/examples/repros). Run them inside the Docker image; several hang or crash on purpose.
+These entries have a plain PyTorch script under [`examples/repros/`](https://github.com/Temilola23/trainfuzz/tree/main/examples/repros). Run them inside the Docker image; several hang or crash on purpose.
 
 | § | Script | Command |
 |---|---|---|
@@ -99,7 +99,7 @@ These entries have a plain PyTorch script under [`examples/repros/`](https://git
 | 30 | `train/clip_inf_empty_shard.py` | `python examples/repros/train/clip_inf_empty_shard.py` |
 | 72 | `dtensor/mse_loss_grad.py` | `torchrun --nproc-per-node 2 examples/repros/dtensor/mse_loss_grad.py` |
 
-For the other entries, run the fuzzer that found them and minimize the finding; the [worked examples](examples/index.md) show how. `python -m distfuzz.dcp minimize` and `python -m distfuzz.compile repro` write standalone scripts directly.
+For the other entries, run the fuzzer that found them and minimize the finding; the [worked examples](examples/index.md) show how. `python -m trainfuzz.dcp minimize` and `python -m trainfuzz.compile repro` write standalone scripts directly.
 
 ## Known issues the fuzzers also reach
 

@@ -8,8 +8,8 @@ Time: about 10 minutes. Output below is from a fresh run on 24 November 2026 (to
 
 ```bash
 make docker
-docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" distfuzz:cpu \
-  python -m distfuzz.collectives fuzz --mode random --minutes 5 --out runs/collectives
+docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" trainfuzz:cpu \
+  python -m trainfuzz.collectives fuzz --mode random --minutes 5 --out runs/collectives
 ```
 
 The fuzzer prints a progress line every 30 seconds and a JSON summary at the end:
@@ -64,15 +64,15 @@ for r in sorted(s['findings'], key=lambda r: r['first_t']):
 ## 3. Minimize it
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" distfuzz:cpu \
-  python -m distfuzz.collectives minimize runs/collectives/findings/79af2e8047.json
+docker run --rm --memory 3g --cpus 4 --shm-size 1g -v "$PWD/runs:/src/runs" trainfuzz:cpu \
+  python -m trainfuzz.collectives minimize runs/collectives/findings/79af2e8047.json
 ```
 
 ```
 4 -> 2 calls; repro: runs/collectives/findings/79af2e8047_repro.py
 ```
 
-The minimized program in `79af2e8047.min.json` keeps two calls: build a 3-element int64 tensor as a strided (`noncontig`) view, then `all_reduce` it with `SUM`. The written `_repro.py` replays that program through distfuzz:
+The minimized program in `79af2e8047.min.json` keeps two calls: build a 3-element int64 tensor as a strided (`noncontig`) view, then `all_reduce` it with `SUM`. The written `_repro.py` replays that program through trainfuzz:
 
 ```
 exec kind: ok
@@ -83,12 +83,12 @@ mismatch on [(0, 't2'), (1, 't2'), (2, 't2'), (3, 't2')]
 
 ## 4. Turn it into a plain PyTorch repro
 
-`distfuzz.repro` runs on the host. It writes a script with no distfuzz imports, checks it still fails, and measures how reliably it fails in fresh containers:
+`trainfuzz.repro` runs on the host. It writes a script with no trainfuzz imports, checks it still fails, and measures how reliably it fails in fresh containers:
 
 ```bash
 pip install -e ".[dev]"                             # once, on the host
-python -m distfuzz.repro images --only 2.14.0       # once: pinned image per torch release
-python -m distfuzz.repro bundle runs/collectives/findings/79af2e8047.json \
+python -m trainfuzz.repro images --only 2.14.0       # once: pinned image per torch release
+python -m trainfuzz.repro bundle runs/collectives/findings/79af2e8047.json \
   --name strided-allreduce --n 3 --no-bisect
 ```
 
@@ -114,7 +114,7 @@ all_reduce: MISMATCH rank 1 var t2
    expected (3,) torch.int64: [-7, -1, -6]
    actual   (3,) torch.int64: [-7, -1, -2]
 ...
-[distfuzz-repro] DONE torch 2.14.0+cpu
+[trainfuzz-repro] DONE torch 2.14.0+cpu
 ```
 
 (The ranks' lines interleave in the raw output; they are separated here.)
@@ -128,7 +128,7 @@ Every rank should hold the sum `[-7, -1, -6]`. The first two elements are right 
 `examples/repros/collectives/gloo_strided_allreduce.py` shows the same bug in 30 lines, including the case where only one rank passes a strided tensor and all four ranks get wrong values:
 
 ```bash
-docker run --rm --memory 3g --cpus 4 --shm-size 1g distfuzz:cpu \
+docker run --rm --memory 3g --cpus 4 --shm-size 1g trainfuzz:cpu \
   torchrun --nproc-per-node 4 examples/repros/collectives/gloo_strided_allreduce.py
 ```
 

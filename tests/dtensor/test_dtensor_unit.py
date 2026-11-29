@@ -4,10 +4,10 @@ import re
 import pytest
 import torch
 
-from distfuzz.dtensor.fuzz import opname, signature
-from distfuzz.dtensor.gen import MUT_RE, Gen
-from distfuzz.dtensor.minimize import ddmin, minimize
-from distfuzz.dtensor.runtime import compare, gen_full, partial_pieces, tol_for
+from trainfuzz.dtensor.fuzz import opname, signature
+from trainfuzz.dtensor.gen import MUT_RE, Gen
+from trainfuzz.dtensor.minimize import ddmin, minimize
+from trainfuzz.dtensor.runtime import compare, gen_full, partial_pieces, tol_for
 
 
 def test_opname_basic():
@@ -477,7 +477,7 @@ def test_signature_names_a_non_gloo_backend():
 
 
 def test_world_refuses_an_unknown_device(tmp_path):
-    from distfuzz.dtensor.world import World
+    from trainfuzz.dtensor.world import World
 
     with pytest.raises(ValueError):
         World(2, str(tmp_path), device="mps")
@@ -489,7 +489,7 @@ def _worker_regexes():
     import pathlib
     import re
 
-    src = pathlib.Path(__file__).parents[2] / "src/distfuzz/dtensor/worker.py"
+    src = pathlib.Path(__file__).parents[2] / "src/trainfuzz/dtensor/worker.py"
     out = {}
     for node in ast.parse(src.read_text()).body:
         if (
@@ -520,7 +520,7 @@ def test_cuda_filters_in_the_worker():
 
 
 def test_cuda_workers_do_not_inherit_nonblocking_nccl(monkeypatch):
-    from distfuzz.dtensor.world import NCCL_ENV, worker_env
+    from trainfuzz.dtensor.world import NCCL_ENV, worker_env
 
     monkeypatch.setenv("TORCH_NCCL_USE_COMM_NONBLOCKING", "1")
     monkeypatch.setenv("TORCH_NCCL_NONBLOCKING_TIMEOUT", "6")

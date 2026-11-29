@@ -6,14 +6,14 @@ import sys
 import pytest
 import torch
 
-from distfuzz.collectives import __main__ as cli
-from distfuzz.collectives import tensors as T
-from distfuzz.collectives.desc import NCCL_EXCLUDED, NCCL_EXCLUDED_REDOPS
-from distfuzz.collectives.executor import NCCL_CONFIRM_TIMEOUT, NCCL_TIMEOUT, Session, check_backend
-from distfuzz.collectives.fuzzer import Fuzzer
-from distfuzz.collectives.oracle import classify, cross_compare, outcome
-from distfuzz.collectives.prog import Generator, Mutator
-from distfuzz.collectives.reference import run_reference
+from trainfuzz.collectives import __main__ as cli
+from trainfuzz.collectives import tensors as T
+from trainfuzz.collectives.desc import NCCL_EXCLUDED, NCCL_EXCLUDED_REDOPS
+from trainfuzz.collectives.executor import NCCL_CONFIRM_TIMEOUT, NCCL_TIMEOUT, Session, check_backend
+from trainfuzz.collectives.fuzzer import Fuzzer
+from trainfuzz.collectives.oracle import classify, cross_compare, outcome
+from trainfuzz.collectives.prog import Generator, Mutator
+from trainfuzz.collectives.reference import run_reference
 
 
 def C(op, args, rets=None, div=None):
@@ -261,13 +261,13 @@ def test_hang_detail_carries_the_stack_dump():
 
 
 def test_nccl_env_uses_nonblocking_communicators_with_a_bounded_timeout(monkeypatch):
-    from distfuzz.collectives.executor import nccl_env
+    from trainfuzz.collectives.executor import nccl_env
 
-    monkeypatch.delenv("DISTFUZZ_NCCL_NONBLOCKING", raising=False)
+    monkeypatch.delenv("TRAINFUZZ_NCCL_NONBLOCKING", raising=False)
     env = nccl_env(3.0)
     assert env["TORCH_NCCL_USE_COMM_NONBLOCKING"] == "1" and env["TORCH_NCCL_NONBLOCKING_TIMEOUT"] == "6"
     assert env["TORCH_NCCL_BLOCKING_WAIT"] == "1"
-    monkeypatch.setenv("DISTFUZZ_NCCL_NONBLOCKING", "0")
+    monkeypatch.setenv("TRAINFUZZ_NCCL_NONBLOCKING", "0")
     assert "TORCH_NCCL_USE_COMM_NONBLOCKING" not in nccl_env(3.0)
 
 
@@ -344,7 +344,7 @@ def test_program_groups_are_aborted_on_nccl_and_destroyed_on_gloo(monkeypatch, b
     import torch.distributed as dist
     import torch.distributed.distributed_c10d as c10d
 
-    from distfuzz.collectives.executor import teardown_groups
+    from trainfuzz.collectives.executor import teardown_groups
 
     calls = []
     monkeypatch.setattr(c10d, "_abort_process_group", lambda g: calls.append(("abort", g)))

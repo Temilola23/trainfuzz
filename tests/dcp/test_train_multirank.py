@@ -6,8 +6,8 @@ import tempfile
 
 import pytest
 
-from distfuzz.dcp.fuzz import CK_ROOT, Pools, run_scenario, signature
-from distfuzz.dcp.train_gen import TrainGen
+from trainfuzz.dcp.fuzz import CK_ROOT, Pools, run_scenario, signature
+from trainfuzz.dcp.train_gen import TrainGen
 
 pytestmark = pytest.mark.multirank
 
