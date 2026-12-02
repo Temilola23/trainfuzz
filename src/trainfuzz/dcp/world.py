@@ -54,8 +54,9 @@ def stack_location(txt):
 
 
 class World:
-    def __init__(self, n, logdir, cov=True, startup_timeout=90, device="cpu"):
-        self.n, self.logdir, self.cov, self.device = n, logdir, cov, device
+    # module: the rank program; trainfuzz.check.worker speaks the same stdin/stdout protocol
+    def __init__(self, n, logdir, cov=True, startup_timeout=90, device="cpu", module="trainfuzz.dcp.worker"):
+        self.n, self.logdir, self.cov, self.device, self.module = n, logdir, cov, device, module
         self.startup_timeout = startup_timeout
         self.procs = []
         self.restarts = 0
@@ -86,7 +87,7 @@ class World:
                 [
                     sys.executable,
                     "-m",
-                    "trainfuzz.dcp.worker",
+                    self.module,
                     "--rank",
                     str(r),
                     "--world",
@@ -190,7 +191,8 @@ class World:
             )
         return rep
 
-    def run(self, prog, timeout, err_grace=None):
+    def run(self, prog, timeout, err_grace=None, restart=True):
+        """restart=False: after a hang or crash, kill the ranks instead of starting a fresh world."""
         line = json.dumps(prog) + "\n"
         offs = self.log_sizes()
         self.last_partial = None
@@ -212,16 +214,28 @@ class World:
                     pass
             time.sleep(2)
             rep = self.hang_report(offs, self.last_partial)
-            self.restart()
+            self._after_failure(restart)
             return "timeout", rep
         if any(r is None or r.get("dead") for r in res):
+            for i, r in enumerate(res):  # a rank whose output closed is exiting: let it, so its exit code is known
+                if r is not None and r.get("dead"):
+                    try:
+                        self.procs[i].wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass
             rcs = [p.poll() for p in self.procs]
-            self.restart()
+            self._after_failure(restart)
             return "crash", [{"rcs": rcs}]
         if any(r.get("aborted") for r in res):
             self.restart()
             return "aborted", res
         return "ok", res
+
+    def _after_failure(self, restart):
+        if restart:
+            self.restart()
+        else:
+            self.kill()
 
     def kill(self):
         for p in self.procs:

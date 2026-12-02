@@ -6,7 +6,7 @@ It has found 44 verified bugs in PyTorch 2.14.0. For 34 of them a search of the 
 
 ## Who it is for
 
-If you run distributed training, the training profile tells you whether the PyTorch release you use trains a given parallelism and checkpoint setup to the same numbers as a single process, and where it does not. Start with [Quickstart A](quickstart.md#a-check-your-training-setup).
+If you run distributed training, [`trainfuzz check`](check.md) trains your own model sharded and on one process and tells you the first step, tensor and rank where they differ. The training profile tells you whether the PyTorch release you use trains a given parallelism and checkpoint setup to the same numbers as a single process, and where it does not. Start with [Quickstart A](quickstart.md#a-check-your-training-setup).
 
 If you work on PyTorch's distributed layer, the collectives, DTensor, checkpoint and compile fuzzers test one API at a time and hand you a minimized repro for each difference. Start with [Quickstart B](quickstart.md#b-fuzz-pytorchs-distributed-layer).
 
@@ -29,6 +29,7 @@ The full script is `examples/repros/dtensor/mse_loss_grad.py`. Nothing raises an
 |---|---|
 | [Install](install.md) | Docker image, host tools, images for other PyTorch releases |
 | [Quickstart](quickstart.md) | the two ways to use trainfuzz, in a few commands each |
+| [Check your own model](check.md) | `trainfuzz check`: your model, sharded and on one process, compared step by step |
 | [Reading the output](output.md) | progress lines, finding kinds, signatures, output folders, bundles |
 | [Worked examples](examples/index.md) | five end-to-end runs with real output |
 | [Bugs found](bugs.md) | all 44 entries with causes, upstream status and repro scripts |

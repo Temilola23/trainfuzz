@@ -38,6 +38,27 @@ pip install -e ".[dev]"  # host tools: repro bundles, tests, lint
 
 ## Quickstart A: check your training setup
 
+### Your own model
+
+Write a file with `build_model()`, `make_batch(step)` and `loss_fn(model, batch)` (plus `tp_plan(model)` for tensor parallel), and `trainfuzz check` trains it for a few steps sharded and on one process from the same weights and batches, comparing the loss, every gradient, every parameter and the optimizer state after each step:
+
+```bash
+docker run --rm --memory 4g --cpus 4 --shm-size 1g -v "$PWD:/work" -w /work trainfuzz:cpu \
+  trainfuzz check examples/check/gpt.py --parallel fsdp2,tp,fsdp2+tp --ranks 4
+```
+
+```
+trainfuzz check examples/check/gpt.py: fsdp2 on 4 ranks, 3 steps, f64
+  running fsdp2, 4 ranks, steps 0-2
+  step 0  loss 4.29138  (single process 4.29138)  matched
+  ...
+all 3 steps matched the single-process run: loss, 37 gradients, 37 parameters and buffers, 111 optimizer state tensors per step (rtol 1e-07, atol 1e-09)
+```
+
+When a step differs it names the step, phase, tensor and the ranks whose shards hold the difference (exit 1); when a rank raises or hangs it names the rank and where the others wait (exit 2). `--checkpoint K --load-ranks N` also saves with DCP and resumes on a different world size. [Check your own model](docs/check.md) explains the setup file, the output and the limits, and `examples/check/` has an MLP, a GPT, LoRA and an MoE.
+
+### Generated training runs
+
 The training profile generates training runs from templates copied from torchtitan, torchtune, Hugging Face, accelerate and Lightning, and checks each step against a single process: loss, gradient norm, parameters, optimizer state, and checkpoints reloaded under a different layout.
 
 ```bash
