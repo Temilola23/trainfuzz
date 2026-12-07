@@ -70,7 +70,82 @@ def parse(argv):
     ap.add_argument("--atol", type=float, help="absolute tolerance (default by dtype)")
     ap.add_argument("--json", metavar="PATH", help="also write the results as JSON")
     ap.add_argument("--keep", action="store_true", help="keep the run directory: rank logs and per-step states")
+    ap.add_argument("--config", metavar="PATH", help="TOML config file or --pyproject for pyproject.toml")
+    ap.add_argument(
+        "--mp-param-dtype",
+        choices=["f32", "f16", "bf16"],
+        help="FSDP2 MixedPrecisionPolicy param_dtype (CPU not supported, skipped)",
+    )
+    ap.add_argument(
+        "--mp-reduce-dtype",
+        choices=["f32", "f16", "bf16"],
+        help="FSDP2 MixedPrecisionPolicy reduce_dtype (CPU not supported, skipped)",
+    )
+    ap.add_argument(
+        "--reshard-after-forward",
+        action="store_true",
+        help="FSDP2 reshard_after_forward=True (default False; CPU not supported, skipped)",
+    )
+    ap.add_argument(
+        "--grad-accum",
+        type=int,
+        metavar="N",
+        help="gradient accumulation: each step runs N micro-batches and sums gradients (default 1)",
+    )
+    ap.add_argument(
+        "--tolerance-ignore",
+        metavar="GLOB",
+        action="append",
+        help="tensor name glob pattern to ignore in comparison (use multiple times)",
+    )
+    ap.add_argument(
+        "--per-tensor-tol",
+        metavar="NAME=RTOL/ATOL",
+        action="append",
+        help="per-tensor tolerance override, e.g. fc1.weight=1e-5/1e-7 (use multiple times)",
+    )
+    ap.add_argument(
+        "--fully-shard-kwargs",
+        metavar="KEY=VALUE",
+        action="append",
+        help="pass-through kwargs for fully_shard, e.g. cpu_offload=False (use multiple times)",
+    )
     a = ap.parse_args(argv)
+
+    # Load config file if specified, merge with CLI args
+    if a.config:
+        from trainfuzz.check.config import load_toml_config, load_pyproject_config
+
+        if a.config == "--pyproject":
+            file_config = load_pyproject_config()
+        else:
+            file_config = load_toml_config(a.config)
+
+        # Map config file keys to argparse attributes and merge
+        for key in [
+            "parallel", "ranks", "tp", "steps", "dtype", "clip", "max_norm", "checkpoint", "load_ranks",
+            "load_parallel", "seed", "timeout", "rtol", "atol", "keep", "mp_param_dtype", "mp_reduce_dtype",
+            "reshard_after_forward", "grad_accum",
+        ]:
+            config_val = file_config.get(key)
+            if config_val is not None:
+                current_val = getattr(a, key, None)
+                # CLI args override config file (only if not default)
+                if key == "keep":
+                    if not current_val:
+                        setattr(a, key, config_val)
+                elif key == "reshard_after_forward":
+                    if not current_val:
+                        setattr(a, key, config_val)
+                elif current_val is None or current_val == (1.0 if key == "max_norm" else None):
+                    setattr(a, key, config_val)
+        # Handle list-based config
+        for key in ["tolerance_ignore", "per_tensor_tol", "fully_shard_kwargs"]:
+            config_val = file_config.get(key)
+            if config_val:
+                current_val = getattr(a, key, None) or []
+                setattr(a, key, current_val + (config_val if isinstance(config_val, list) else [config_val]))
+
     pars = a.parallel.split(",")
     for p in pars:
         if p not in PARALLEL:

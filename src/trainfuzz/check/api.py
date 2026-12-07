@@ -1,13 +1,13 @@
 """Python API for trainfuzz check: use check() and assert_matches() from pytest tests."""
 
 import importlib.util
-import json
 import os
 import sys
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Union
+from typing import Any
 
-from trainfuzz.check.cli import EXIT, run_check as _run_check
+from trainfuzz.check.cli import EXIT
+from trainfuzz.check.cli import run_check as _run_check
 
 
 @dataclass
@@ -16,12 +16,12 @@ class Result:
 
     status: str
     ok: bool
-    first_difference: Optional[Dict[str, Any]]
+    first_difference: dict[str, Any] | None
     steps: list
-    json: Dict[str, Any]
+    json: dict[str, Any]
 
     @staticmethod
-    def from_dict(d: Dict[str, Any]) -> "Result":
+    def from_dict(d: dict[str, Any]) -> "Result":
         """Construct Result from run_check output."""
         status = d.get("status")
         return Result(
@@ -33,7 +33,7 @@ class Result:
         )
 
 
-def _load_setup_module(setup: Union[str, type]) -> Any:
+def _load_setup_module(setup: str | type) -> Any:
     """Load setup as a module from a path string, module name, or module object.
 
     setup: path to .py file, dotted module name, or an already-imported module.
@@ -65,15 +65,15 @@ def _load_setup_module(setup: Union[str, type]) -> Any:
 
 
 def check(
-    setup: Union[str, type],
+    setup: str | type,
     parallel: str = "fsdp2",
     ranks: int = 2,
     steps: int = 3,
     dtype: str = "f64",
-    clip: Optional[float] = None,
+    clip: float | None = None,
     max_norm: float = 1.0,
-    rtol: Optional[float] = None,
-    atol: Optional[float] = None,
+    rtol: float | None = None,
+    atol: float | None = None,
     seed: int = 0,
     timeout: float = 300,
     **options: Any,
@@ -166,7 +166,7 @@ def check(
 
 
 def assert_matches(
-    setup: Union[str, type],
+    setup: str | type,
     parallel: str = "fsdp2",
     ranks: int = 2,
     steps: int = 3,

@@ -5,11 +5,12 @@ the optimizer step, then optimizer state. Within a phase tensors come in model o
 value of rank 0's full tensor outside the tolerance, or another rank whose full tensor is not bitwise equal to rank
 0's (every rank's full_tensor() should return the same bytes)."""
 
+import fnmatch
 import math
 
 import torch
 
-from trainfuzz.dcp.runtime import cmp_states, tol
+from trainfuzz.dcp.runtime import tol
 
 PHASE_OF = {"g": "grad", "p": "param", "b": "param", "o": "optim"}
 
@@ -17,6 +18,56 @@ PHASE_OF = {"g": "grad", "p": "param", "b": "param", "o": "optim"}
 def tolerance(dtype):
     """The training profile's tolerances (runtime.tol); bf16 and f16 get its mixed-precision ones."""
     return tol({"dtype": dtype}, {"mp_any": dtype in ("bf16", "f16")})
+
+
+def parse_per_tensor_tol(tol_specs: list[str] | None) -> dict[str, tuple[float, float]]:
+    """Parse per-tensor tolerance overrides: ['name=rtol/atol', ...] -> {name: (rtol, atol)}."""
+    if not tol_specs:
+        return {}
+    result = {}
+    for spec in tol_specs:
+        if "=" not in spec or "/" not in spec:
+            raise ValueError(f"per-tensor tolerance format: NAME=RTOL/ATOL, got {spec}")
+        name, tols = spec.split("=", 1)
+        rtol_str, atol_str = tols.split("/", 1)
+        try:
+            result[name.strip()] = (float(rtol_str), float(atol_str))
+        except ValueError as e:
+            raise ValueError(f"per-tensor tolerance: could not parse {tols} as RTOL/ATOL") from e
+    return result
+
+
+def should_ignore_tensor(key: str, ignore_globs: list[str] | None) -> bool:
+    """Check if a tensor key matches any ignore glob pattern."""
+    if not ignore_globs:
+        return False
+    tensor_name = tensor_name_from_key(key)
+    return any(fnmatch.fnmatch(tensor_name, pattern) for pattern in ignore_globs)
+
+
+def tensor_name_from_key(key: str) -> str:
+    """Extract tensor name from a key, without the phase prefix."""
+    kind, rest = key.split(":", 1)
+    if kind == "o":
+        name, st = rest.rsplit(":", 1)
+        return name
+    elif kind == "b":
+        return rest
+    else:  # 'g' or 'p'
+        return rest
+
+
+def get_tolerance_for_tensor(key: str, rtol: float, atol: float,
+                            per_tensor_tol: dict[str, tuple[float, float]] | None) -> tuple[float, float]:
+    """Get the tolerance for a specific tensor, considering per-tensor overrides."""
+    if not per_tensor_tol:
+        return rtol, atol
+    # Try to match tensor name with per-tensor tolerances
+    tensor_name = tensor_name_from_key(key)
+    for pattern, (p_rtol, p_atol) in per_tensor_tol.items():
+        if fnmatch.fnmatch(tensor_name, pattern):
+            return p_rtol, p_atol
+    return rtol, atol
 
 
 def tensor_name(key):
@@ -68,11 +119,28 @@ def describe(step, phase, key, r, g, rtol, atol, owners):
     return d
 
 
-def first_value_diff(step, ref, got, rtol, atol, owners, phase=None):
-    bad = {k for k, _ in cmp_states(ref, got, rtol, atol)}
+def first_value_diff(step, ref, got, rtol, atol, owners, phase=None,
+                    ignore_globs=None, per_tensor_tol=None):
+    # Iterate through tensors and find the first one with a difference
     for k in list(ref) + [k for k in got if k not in ref]:
-        if k in bad:
-            return describe(step, phase or PHASE_OF[k[0]], k, ref.get(k), got.get(k), rtol, atol, owners)
+        if should_ignore_tensor(k, ignore_globs):
+            continue
+        tensor_rtol, tensor_atol = get_tolerance_for_tensor(k, rtol, atol, per_tensor_tol)
+        # Check if this tensor has a difference by using cmp_states-like logic
+        ref_val = ref.get(k)
+        got_val = got.get(k)
+        # Quick checks for missing/shape mismatch
+        if ref_val is None or got_val is None or tuple(ref_val.shape) != tuple(got_val.shape):
+            # These are always differences
+            return describe(step, phase or PHASE_OF[k[0]], k, ref_val, got_val, tensor_rtol, tensor_atol, owners)
+        # Check if values are outside tolerance
+        ref64, got64 = ref_val.double(), got_val.double()
+        diff = (got64 - ref64).abs()
+        diff = torch.where(torch.isnan(got64) & torch.isnan(ref64), torch.zeros_like(diff), diff.nan_to_num(math.inf))
+        excess = diff - (tensor_atol + tensor_rtol * ref64.abs().nan_to_num(0.0))
+        if excess.max() > 0:
+            # This tensor has a value outside the tolerance
+            return describe(step, phase or PHASE_OF[k[0]], k, ref_val, got_val, tensor_rtol, tensor_atol, owners)
     return None
 
 
@@ -91,9 +159,11 @@ def first_rank_diff(step, keys, rank_hashes, phase=None):
     return None
 
 
-def compare_state(step, phase, ref, got, rank_hashes, rtol, atol, owners):
+def compare_state(step, phase, ref, got, rank_hashes, rtol, atol, owners,
+                 ignore_globs=None, per_tensor_tol=None):
     """A whole state (initial, or just loaded) against the expected one."""
-    return first_value_diff(step, ref, got, rtol, atol, owners, phase) or first_rank_diff(
+    return first_value_diff(step, ref, got, rtol, atol, owners, phase,
+                           ignore_globs=ignore_globs, per_tensor_tol=per_tensor_tol) or first_rank_diff(
         step, list(got), rank_hashes, phase
     )
 
@@ -119,7 +189,8 @@ def scalar_diff(step, phase, name, ref, got, rtol, atol, **extra):
     )
 
 
-def compare_step(step, ref, got, rank_steps, rtol, atol, owners):
+def compare_step(step, ref, got, rank_steps, rtol, atol, owners,
+                ignore_globs=None, per_tensor_tol=None):
     """ref: the reference record of this step (train.run_steps); got: rank 0's saved grads and state; rank_steps:
     every rank's summary of the step (global loss, clip norm, tensor hashes)."""
     hs = [r["hashes"] for r in rank_steps]
@@ -129,7 +200,8 @@ def compare_step(step, ref, got, rank_steps, rtol, atol, owners):
         return d
     rg = {"g:" + k: v for k, v in ref["grads"].items()}
     gg = {"g:" + k: v for k, v in got["grads"].items()}
-    d = first_value_diff(step, rg, gg, rtol, atol, owners) or first_rank_diff(step, list(gg), hs)
+    d = first_value_diff(step, rg, gg, rtol, atol, owners,
+                        ignore_globs=ignore_globs, per_tensor_tol=per_tensor_tol) or first_rank_diff(step, list(gg), hs)
     if d:
         return d
     if ref["gnorm"] is not None:
@@ -142,7 +214,8 @@ def compare_step(step, ref, got, rank_steps, rtol, atol, owners):
     for phase in ("param", "optim"):
         rs = {k: v for k, v in ref["state"].items() if PHASE_OF[k[0]] == phase}
         gs = {k: v for k, v in got["state"].items() if PHASE_OF[k[0]] == phase}
-        d = first_value_diff(step, rs, gs, rtol, atol, owners) or first_rank_diff(step, list(gs), hs)
+        d = first_value_diff(step, rs, gs, rtol, atol, owners,
+                            ignore_globs=ignore_globs, per_tensor_tol=per_tensor_tol) or first_rank_diff(step, list(gs), hs)
         if d:
             return d
     return None
