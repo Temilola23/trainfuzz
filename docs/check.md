@@ -294,10 +294,77 @@ The four examples under FSDP2, tensor parallelism, FSDP2 with tensor parallelism
 - Dropout, BatchNorm and sum losses showed up as a difference at step 0; they are now setup errors.
 - DDP with an unused parameter raised at step 1; check now passes `find_unused_parameters=True` when a parameter gets no gradient.
 
+## Python API
+
+You can run check from pytest without a command line. This is useful for integration tests or continuous checking in your own CI.
+
+```python
+from trainfuzz.check import check, assert_matches, Result
+
+# Run a check and inspect the result
+result = check("setup.py", parallel="fsdp2", ranks=4, steps=10)
+assert result.ok, f"Training diverged: {result.first_difference}"
+
+# Or use assert_matches to fail fast with a full report
+assert_matches("setup.py", parallel="fsdp2", ranks=4, steps=10)
+```
+
+`check()` accepts:
+- `setup`: file path, importable module name, or a loaded module
+- `parallel`, `ranks`, `steps`, `dtype`, `seed`, `clip`, `max_norm`, etc.: same as CLI
+- Returns a `Result` with `status` ("match", "mismatch", "error", "bad_setup"), `ok`, `first_difference`, `steps`, and the full JSON dict
+
+`assert_matches()` raises `AssertionError` with the check's report if training diverges.
+
+## Minimal setup: optional functions
+
+A setup file needs only `build_model()`. `make_batch(step)` and `loss_fn(model, batch)` are generated from the model structure if not provided:
+
+```python
+def build_model():
+    return MyModel(d_in=16, d_hidden=64, d_out=10)
+```
+
+- If the model has an `Embedding` layer, `make_batch` generates random token IDs (long tensors).
+- If the model has a `Linear` layer, `make_batch` generates random inputs of its `in_features` size.
+- `loss_fn` is cross-entropy for token models (embedding + output linear), MSE regression otherwise.
+
+The setup prints which defaults were used. This is experimental; explicitly writing `make_batch()` and `loss_fn()` lets you control the batch and loss.
+
+## Per-tensor tolerances and ignore lists
+
+Fine-tune the comparison with:
+
+```bash
+trainfuzz check setup.py \
+  --per-tensor-tol fc1.weight=1e-5/1e-7 \
+  --per-tensor-tol '*.bias=1e-6/*' \
+  --tolerance-ignore optimizer_state_
+```
+
+- `--per-tensor-tol NAME=RTOL/ATOL`: override tolerance for a tensor by name glob. Use `*` for wildcards. Relative tolerance can be omitted with `*` (e.g., `name=*/1e-7` for atol only).
+- `--tolerance-ignore GLOB`: ignore tensors matching a glob pattern in the comparison. Use multiple times.
+- Both can be set in `pyproject.toml` under `[tool.trainfuzz.check]`:
+
+```toml
+[tool.trainfuzz.check]
+per_tensor_tol = ["fc1.weight=1e-5/1e-7", "*.bias=1e-6/*"]
+tolerance_ignore = ["optimizer_state_", "buffers.running_*"]
+```
+
+CLI flags override config file values.
+
+## Configuration file
+
+Pass `--config file.toml` or `--config --pyproject` to load configuration from a TOML file or `[tool.trainfuzz.check]` in `pyproject.toml`. CLI flags override file settings.
+
+Supported config keys: `parallel`, `ranks`, `steps`, `dtype`, `clip`, `max_norm`, `seed`, `timeout`, `rtol`, `atol`, `keep`, `tolerance_ignore`, `per_tensor_tol`.
+
 ## Limits
 
 - CPU and Gloo only. The NCCL path of the fuzzers (`--device cuda`) is not wired into check yet.
-- The layouts are FSDP2, tensor parallel, FSDP2 with tensor parallel, DDP and none. Pipeline parallel, expert parallel, HSDP, mixed-precision policies, activation checkpointing, gradient accumulation and `torch.compile` are covered by the [training profile](quickstart.md#a-check-your-training-setup) on its template models; check does not configure them for your model.
+- The layouts are FSDP2, tensor parallel, FSDP2 with tensor parallel, DDP and none. Pipeline parallel, expert parallel, HSDP, `torch.compile` and Hugging Face models are not yet supported.
+- **Not supported yet:** mixed-precision policies, activation checkpointing, gradient accumulation. These require the single-process reference to reproduce the same numerics as the sharded run, which is complex and not yet implemented.
 - Tensor parallelism needs `tp_plan(model)`. A module whose own parameters are left plain while the plan shards its children is rejected with a message, because its forward would mix plain tensors and DTensors.
 - Under FSDP2, every rank must run the same modules in each step. An expert or branch that runs on some ranks and not others leaves the rest waiting in its all-gather; [`examples/check/moe.py`](https://github.com/Temilola23/trainfuzz/blob/main/examples/check/moe.py) runs every expert on every token for this reason.
 - Each rank gathers the full parameters, gradients and optimizer state after every step, and the single process holds them for every step, so the model has to fit in memory several times over. check is meant for a scaled-down copy of your model with the same structure and parallel plan.
