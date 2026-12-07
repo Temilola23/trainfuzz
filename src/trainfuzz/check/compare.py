@@ -214,8 +214,11 @@ def compare_step(step, ref, got, rank_steps, rtol, atol, owners,
     for phase in ("param", "optim"):
         rs = {k: v for k, v in ref["state"].items() if PHASE_OF[k[0]] == phase}
         gs = {k: v for k, v in got["state"].items() if PHASE_OF[k[0]] == phase}
-        d = first_value_diff(step, rs, gs, rtol, atol, owners,
-                            ignore_globs=ignore_globs, per_tensor_tol=per_tensor_tol) or first_rank_diff(step, list(gs), hs)
+        d = (
+            first_value_diff(step, rs, gs, rtol, atol, owners,
+                            ignore_globs=ignore_globs, per_tensor_tol=per_tensor_tol)
+            or first_rank_diff(step, list(gs), hs)
+        )
         if d:
             return d
     return None

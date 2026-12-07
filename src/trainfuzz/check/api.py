@@ -23,9 +23,9 @@ class Result:
     @staticmethod
     def from_dict(d: dict[str, Any]) -> "Result":
         """Construct Result from run_check output."""
-        status = d.get("status")
+        status = d.get("status", "unknown")
         return Result(
-            status=status,
+            status=status or "unknown",
             ok=status == "match",
             first_difference=d.get("diff"),
             steps=d.get("steps", []),

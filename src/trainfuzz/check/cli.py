@@ -12,6 +12,7 @@ import signal
 import sys
 import tempfile
 
+from trainfuzz.check.config import load_pyproject_config, load_toml_config
 from trainfuzz.check.setup import SetupError
 
 PARALLEL = ("fsdp2", "tp", "fsdp2+tp", "ddp", "none")
@@ -114,8 +115,6 @@ def parse(argv):
 
     # Load config file if specified, merge with CLI args
     if a.config:
-        from trainfuzz.check.config import load_toml_config, load_pyproject_config
-
         if a.config == "--pyproject":
             file_config = load_pyproject_config()
         else:
