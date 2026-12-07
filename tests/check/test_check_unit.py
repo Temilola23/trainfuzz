@@ -51,7 +51,6 @@ def test_every_example_loads_and_validates():
     "src, msg",
     [
         ("x = 1", "defines no build_model()"),
-        (GOOD.replace("def loss_fn(model, batch):", "def loss(model, batch):"), "defines no loss_fn(model, batch)"),
         (GOOD.replace("def make_batch(step):", "def make_batch():"), "check calls make_batch(step)"),
         (GOOD + "\ntp_plan = {}\n", "tp_plan in"),
         ("raise ValueError('boom')", "failed to import: ValueError: boom"),
@@ -60,6 +59,14 @@ def test_every_example_loads_and_validates():
 def test_load_setup_rejects(tmp_path, src, msg):
     with pytest.raises(SetupError, match=msg.replace("(", r"\(").replace(")", r"\)")):
         load_setup(write(tmp_path, src))
+
+
+def test_load_setup_accepts_misnamed_loss_fn_with_default(tmp_path):
+    """If loss_fn is missing (even if 'loss' is defined with wrong name), use default loss_fn."""
+    src = GOOD.replace("def loss_fn(model, batch):", "def loss(model, batch):")
+    path = write(tmp_path, src)
+    s = load_setup(path)
+    assert "loss_fn" in s.defaults  # loss_fn was generated as default
 
 
 def test_load_setup_paths(tmp_path):
@@ -321,3 +328,83 @@ def test_module_entry_points():
     assert r.returncode == 1 and "trainfuzz check SETUP.py" in r.stderr
     r = subprocess.run([sys.executable, "-m", "trainfuzz", "check", "nope.py"], capture_output=True, text=True, env=env)
     assert r.returncode == 3 and "setup error:" in r.stdout and "no such file" in r.stdout
+
+
+def test_default_make_batch(tmp_path):
+    """load_setup uses default make_batch when not provided, for models with Linear or Embedding."""
+    # Model with Linear layer: should get default make_batch
+    src = """
+import torch, torch.nn as nn, torch.nn.functional as F
+def build_model():
+    return nn.Linear(4, 2)
+def loss_fn(model, batch):
+    x, y = batch
+    return F.mse_loss(model(x), y)
+"""
+    path = write(tmp_path, src)
+    s = load_setup(path)
+    assert s.make_batch is not None
+    assert "make_batch" in s.defaults
+    # make_batch should produce consistent batches
+    b1 = s.make_batch(0)
+    b2 = s.make_batch(0)
+    assert isinstance(b1, torch.Tensor)
+    assert torch.equal(b1, b2)
+
+
+def test_default_loss_fn(tmp_path):
+    """load_setup uses default loss_fn when not provided, for recognized model structures."""
+    # Model with Linear layer: should get default MSE loss
+    src = """
+import torch, torch.nn as nn
+def build_model():
+    return nn.Linear(4, 2)
+def make_batch(step):
+    g = torch.Generator().manual_seed(step)
+    return torch.randn(2, 4, generator=g), torch.randn(2, 2, generator=g)
+"""
+    path = write(tmp_path, src)
+    s = load_setup(path)
+    assert s.loss_fn is not None
+    assert "loss_fn" in s.defaults
+    # loss_fn should work
+    model = s.build_model()
+    batch = s.make_batch(0)
+    loss = s.loss_fn(model, batch)
+    assert loss.requires_grad
+
+
+def test_default_make_batch_embedding(tmp_path):
+    """Default make_batch handles Embedding layers for token models."""
+    src = """
+import torch, torch.nn as nn, torch.nn.functional as F
+def build_model():
+    return nn.Sequential(
+        nn.Embedding(100, 16),
+        nn.Linear(16, 100)
+    )
+def loss_fn(model, batch):
+    return F.cross_entropy(model(batch).reshape(-1, 100), batch.reshape(-1))
+"""
+    path = write(tmp_path, src)
+    s = load_setup(path)
+    assert "make_batch" in s.defaults
+    batch = s.make_batch(0)
+    assert batch.dtype == torch.long  # Token IDs are long
+
+
+def test_no_default_for_unrecognized_model(tmp_path):
+    """load_setup fails if make_batch/loss_fn are missing and model is unrecognized."""
+    # Model with no Linear or Embedding: should not get defaults
+    src = """
+import torch, torch.nn as nn
+def build_model():
+    # A custom module with no recognized layers
+    class CustomModule(nn.Module):
+        def forward(self, x):
+            return x
+    return CustomModule()
+"""
+    path = write(tmp_path, src)
+    with pytest.raises(SetupError, match="cannot infer a default"):
+        load_setup(path)

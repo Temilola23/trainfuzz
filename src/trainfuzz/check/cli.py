@@ -146,6 +146,8 @@ def run_check(c, say=print):
 
     try:
         setup = load_setup(c["setup"])
+        if setup.defaults:
+            say(f"  using defaults for: {', '.join(setup.defaults)}")
         infos = [
             validate(setup, c["seed"], DT[c["dtype"]], data_parallel(leg["par"], leg["ranks"], c["tp"]), leg["par"])
             for leg in legs(c)
@@ -160,7 +162,7 @@ def run_check(c, say=print):
         init, ref = train.reference(setup, tcfg, c["steps"])
     except Exception as e:
         return dict(status="setup", msg=f"the single-process run raised: {type(e).__name__}: {e}")
-    res = dict(status="match", rtol=rtol, atol=atol, steps=[], counts=compare.counts(ref[0]))
+    res = dict(status="match", rtol=rtol, atol=atol, steps=[], counts=compare.counts(ref[0]), defaults=setup.defaults)
     workdir = tempfile.mkdtemp(prefix="trainfuzz_check_", dir=os.environ.get("CK_ROOT") or None)
     res["dir"] = workdir
     # Gloo's own timeout must outlast the watchdog, or a rank waiting for one that raised reports a Gloo error

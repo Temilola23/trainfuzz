@@ -8,7 +8,8 @@ import os
 import sys
 
 # name -> the arguments check passes
-REQUIRED = {"build_model": (), "make_batch": ("step",), "loss_fn": ("model", "batch")}
+REQUIRED = {"build_model": ()}
+REQUIRED_OR_DEFAULT = {"make_batch": ("step",), "loss_fn": ("model", "batch")}
 OPTIONAL = {"make_optimizer": ("params",), "tp_plan": ("model",), "fsdp_units": ("model",)}
 
 
@@ -17,7 +18,7 @@ class SetupError(Exception):
 
 
 class Setup:
-    def __init__(self, path, mod):
+    def __init__(self, path, mod, defaults=None):
         self.path, self.mod = path, mod
         self.build_model = mod.build_model
         self.make_batch = mod.make_batch
@@ -25,6 +26,88 @@ class Setup:
         self.make_optimizer = getattr(mod, "make_optimizer", None)
         self.tp_plan = getattr(mod, "tp_plan", None)
         self.fsdp_units = getattr(mod, "fsdp_units", None)
+        self.defaults = defaults or []  # list of which functions used defaults
+
+
+def default_make_batch(model):
+    """Generate default make_batch from the model: token ids for embedding, randn for linear input.
+
+    Returns a function make_batch(step) that generates a batch deterministically from step alone.
+    Returns None if the model structure is not recognized."""
+    import torch
+    import torch.nn as nn
+
+    # Try to find an embedding layer for token IDs or the first linear for inputs
+    batch_size = 8
+    embedding = None
+    first_linear = None
+
+    for m in model.modules():
+        if isinstance(m, nn.Embedding) and embedding is None:
+            embedding = m
+        if isinstance(m, nn.Linear) and first_linear is None:
+            first_linear = m
+
+    if embedding is None and first_linear is None:
+        return None
+
+    def make_batch(step):
+        g = torch.Generator().manual_seed(step + 10000)
+        if embedding is not None:
+            # Token IDs for embedding
+            ids = torch.randint(0, embedding.num_embeddings, (batch_size, 8), generator=g)
+            return ids
+        else:
+            # Random inputs for first linear layer
+            x = torch.randn(batch_size, first_linear.in_features, generator=g)
+            return x
+
+    return make_batch
+
+
+def default_loss_fn(model):
+    """Generate default loss_fn: cross-entropy for token models with embedding, MSE otherwise.
+
+    Returns a function loss_fn(model, batch) or None if the model is not suitable."""
+    import torch
+    import torch.nn as nn
+    import torch.nn.functional as F
+
+    # Check if this looks like a token model with an embedding at the start and linear at the end
+    has_embedding = any(isinstance(m, nn.Embedding) for m in model.modules())
+    has_output_linear = False
+    last_linear = None
+    for m in model.modules():
+        if isinstance(m, nn.Linear):
+            last_linear = m
+    if last_linear is not None:
+        has_output_linear = True
+
+    if has_embedding and has_output_linear:
+        # Looks like a language model: use cross-entropy
+        def loss_fn(model, batch):
+            if isinstance(batch, torch.Tensor):
+                # Assume tokens in
+                logits = model(batch)
+                # Flatten for cross-entropy
+                return F.cross_entropy(logits.reshape(-1, logits.shape[-1]), batch.reshape(-1))
+            return torch.tensor(0.0, requires_grad=True)
+
+        return loss_fn
+    else:
+        # Default to MSE regression
+        def loss_fn(model, batch):
+            if isinstance(batch, torch.Tensor):
+                x = batch
+                pred = model(x)
+                return F.mse_loss(pred, torch.randn_like(pred))
+            elif isinstance(batch, (tuple, list)) and len(batch) >= 2:
+                x, y = batch[0], batch[1]
+                pred = model(x)
+                return F.mse_loss(pred, y)
+            return torch.tensor(0.0, requires_grad=True)
+
+        return loss_fn
 
 
 def load_setup(path):
@@ -43,15 +126,52 @@ def load_setup(path):
         spec.loader.exec_module(mod)
     except Exception as e:
         raise SetupError(f"{path} failed to import: {type(e).__name__}: {e}") from e
-    for name, args in {**REQUIRED, **OPTIONAL}.items():
+
+    defaults_used = []
+
+    # Check REQUIRED functions
+    for name, args in REQUIRED.items():
         fn = getattr(mod, name, None)
         want = f"{name}({', '.join(args)})"
         if fn is None:
-            if name in REQUIRED:
-                raise SetupError(
-                    f"{path} defines no {want}; a setup file needs build_model(), make_batch(step) and "
-                    "loss_fn(model, batch)"
-                )
+            raise SetupError(
+                f"{path} defines no {want}; a setup file needs build_model()"
+            )
+        if not callable(fn):
+            raise SetupError(f"{name} in {path} is not a function")
+        try:
+            inspect.signature(fn).bind(*args)
+        except TypeError:
+            raise SetupError(f"check calls {want}; {path} defines {name}{inspect.signature(fn)}") from None
+
+    # Check REQUIRED_OR_DEFAULT functions
+    for name, args in REQUIRED_OR_DEFAULT.items():
+        fn = getattr(mod, name, None)
+        want = f"{name}({', '.join(args)})"
+        if fn is None:
+            # Try to generate a default
+            if name == "make_batch":
+                model = mod.build_model()
+                default_fn = default_make_batch(model)
+                if default_fn is not None:
+                    setattr(mod, name, default_fn)
+                    defaults_used.append(name)
+                else:
+                    raise SetupError(
+                        f"{path} defines no {want} and cannot infer a default from build_model(); "
+                        "provide make_batch(step) or use a model structure with Embedding or Linear layers"
+                    )
+            elif name == "loss_fn":
+                model = mod.build_model()
+                default_fn = default_loss_fn(model)
+                if default_fn is not None:
+                    setattr(mod, name, default_fn)
+                    defaults_used.append(name)
+                else:
+                    raise SetupError(
+                        f"{path} defines no {want} and cannot infer a default from build_model(); "
+                        "provide loss_fn(model, batch)"
+                    )
             continue
         if not callable(fn):
             raise SetupError(f"{name} in {path} is not a function")
@@ -59,7 +179,21 @@ def load_setup(path):
             inspect.signature(fn).bind(*args)
         except TypeError:
             raise SetupError(f"check calls {want}; {path} defines {name}{inspect.signature(fn)}") from None
-    return Setup(path, mod)
+
+    # Check OPTIONAL functions
+    for name, args in OPTIONAL.items():
+        fn = getattr(mod, name, None)
+        want = f"{name}({', '.join(args)})"
+        if fn is None:
+            continue
+        if not callable(fn):
+            raise SetupError(f"{name} in {path} is not a function")
+        try:
+            inspect.signature(fn).bind(*args)
+        except TypeError:
+            raise SetupError(f"check calls {want}; {path} defines {name}{inspect.signature(fn)}") from None
+
+    return Setup(path, mod, defaults=defaults_used)
 
 
 def map_batch(batch, fn):
