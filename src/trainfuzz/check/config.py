@@ -1,56 +1,29 @@
-"""Load and parse trainfuzz check configuration from files."""
+"""Option defaults for trainfuzz check from a TOML file."""
 
-import os
-from pathlib import Path
-from typing import Any
+import sys
 
-
-def load_pyproject_config(project_root: str | None = None) -> dict[str, Any]:
-    """Load [tool.trainfuzz.check] from pyproject.toml."""
-    if project_root is None:
-        project_root = os.getcwd()
-
-    pyproject_path = Path(project_root) / "pyproject.toml"
-    if not pyproject_path.exists():
-        return {}
-
-    try:
-        import tomllib
-    except ImportError:
-        try:
-            import tomli as tomllib  # type: ignore
-        except ImportError:
-            return {}
-
-    try:
-        with open(pyproject_path, "rb") as f:
-            data = tomllib.load(f)
-            return data.get("tool", {}).get("trainfuzz", {}).get("check", {})
-    except Exception:
-        return {}
+if sys.version_info >= (3, 11):
+    import tomllib
+else:
+    import tomli as tomllib
 
 
-def load_toml_config(config_path: str) -> dict[str, Any]:
-    """Load configuration from a TOML file."""
-    try:
-        import tomllib
-    except ImportError:
-        try:
-            import tomli as tomllib  # type: ignore
-        except ImportError as e:
-            raise ValueError(f"tomli not installed; cannot load TOML config {config_path}") from e
-
-    try:
-        with open(config_path, "rb") as f:
-            return tomllib.load(f)
-    except Exception as e:
-        raise ValueError(f"Failed to load config from {config_path}: {e}") from e
-
-
-def merge_config(cli_args: dict[str, Any], file_config: dict[str, Any]) -> dict[str, Any]:
-    """Merge CLI args (higher priority) with file config."""
-    result = dict(file_config)
-    for key, value in cli_args.items():
-        if value is not None:
-            result[key] = value
-    return result
+def load_config(path, options):
+    """The [tool.trainfuzz.check] table of PATH if it has a [tool] table (pyproject.toml), else the whole file,
+    as argparse defaults: scalars become strings so they go through the same type checks as flags."""
+    with open(path, "rb") as f:
+        data = tomllib.load(f)
+    if "tool" in data:
+        data = data["tool"].get("trainfuzz", {}).get("check", {})
+    out = {}
+    for key, value in data.items():
+        dest = key.replace("-", "_")
+        if dest not in options:
+            raise ValueError(f"unknown option {key!r}; known: {', '.join(sorted(options))}")
+        if isinstance(value, list):
+            out[dest] = [str(v) for v in value]
+        elif isinstance(value, bool):
+            out[dest] = value
+        else:
+            out[dest] = str(value)
+    return out

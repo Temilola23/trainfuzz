@@ -91,21 +91,19 @@ def default_loss_fn(model):
                 logits = model(batch)
                 # Flatten for cross-entropy
                 return F.cross_entropy(logits.reshape(-1, logits.shape[-1]), batch.reshape(-1))
-            return torch.tensor(0.0, requires_grad=True)
+            raise SetupError("the default loss_fn needs a tensor of token ids from make_batch(step); define loss_fn")
 
         return loss_fn
     else:
         # Default to MSE regression
         def loss_fn(model, batch):
             if isinstance(batch, torch.Tensor):
-                x = batch
-                pred = model(x)
-                return F.mse_loss(pred, torch.randn_like(pred))
-            elif isinstance(batch, (tuple, list)) and len(batch) >= 2:
-                x, y = batch[0], batch[1]
-                pred = model(x)
-                return F.mse_loss(pred, y)
-            return torch.tensor(0.0, requires_grad=True)
+                pred = model(batch)
+                # a fixed target: a random one would differ between the ranks and the single process
+                return F.mse_loss(pred, torch.zeros_like(pred))
+            if isinstance(batch, (tuple, list)) and len(batch) >= 2:
+                return F.mse_loss(model(batch[0]), batch[1])
+            raise SetupError("the default loss_fn needs a tensor or (x, y) from make_batch(step); define loss_fn")
 
         return loss_fn
 
@@ -134,9 +132,7 @@ def load_setup(path):
         fn = getattr(mod, name, None)
         want = f"{name}({', '.join(args)})"
         if fn is None:
-            raise SetupError(
-                f"{path} defines no {want}; a setup file needs build_model()"
-            )
+            raise SetupError(f"{path} defines no {want}; a setup file needs build_model()")
         if not callable(fn):
             raise SetupError(f"{name} in {path} is not a function")
         try:

@@ -327,7 +327,7 @@ def build_model():
 
 - If the model has an `Embedding` layer, `make_batch` generates random token IDs (long tensors).
 - If the model has a `Linear` layer, `make_batch` generates random inputs of its `in_features` size.
-- `loss_fn` is cross-entropy for token models (embedding + output linear), MSE regression otherwise.
+- `loss_fn` is cross-entropy against the input tokens for token models (an embedding and an output linear). Otherwise it is MSE toward zero for a tensor batch, or MSE against `y` when `make_batch` returns `(x, y)`. Any other batch is a setup error.
 
 The setup prints which defaults were used. This is experimental; explicitly writing `make_batch()` and `loss_fn()` lets you control the batch and loss.
 
@@ -356,9 +356,20 @@ CLI flags override config file values.
 
 ## Configuration file
 
-Pass `--config file.toml` or `--config --pyproject` to load configuration from a TOML file or `[tool.trainfuzz.check]` in `pyproject.toml`. CLI flags override file settings.
+`--config PATH` reads option defaults from a TOML file. If the file has a `[tool]` table, as `pyproject.toml` does, the options come from `[tool.trainfuzz.check]`; otherwise every top-level key is an option. Keys use the flag names with or without dashes (`max-norm` or `max_norm`), values go through the same checks as flags, and an unknown key is a setup error (exit 3). Flags on the command line win; for `tolerance_ignore` and `per_tensor_tol` the command line adds to the file's list.
 
-Supported config keys: `parallel`, `ranks`, `steps`, `dtype`, `clip`, `max_norm`, `seed`, `timeout`, `rtol`, `atol`, `keep`, `tolerance_ignore`, `per_tensor_tol`.
+```toml
+# pyproject.toml
+[tool.trainfuzz.check]
+parallel = "fsdp2,tp"
+ranks = 4
+steps = 5
+tolerance_ignore = ["*.bias"]
+```
+
+```
+trainfuzz check my_setup.py --config pyproject.toml --ranks 2   # ranks 2, everything else from the file
+```
 
 ## Limits
 

@@ -10,7 +10,7 @@ readme = "README.md"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Temilola Olowolayemo" }]
 requires-python = ">=3.10"
-dependencies = ["torch>=2.4", "numpy>=1.24"]
+dependencies = ["torch>=2.4", "numpy>=1.24", "tomli>=1.1; python_version < '3.11'"]
 
 [project.scripts]
 trainfuzz = "trainfuzz.__main__:main"

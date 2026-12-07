@@ -12,7 +12,7 @@ import signal
 import sys
 import tempfile
 
-from trainfuzz.check.config import load_pyproject_config, load_toml_config
+from trainfuzz.check.config import load_config
 from trainfuzz.check.setup import SetupError
 
 PARALLEL = ("fsdp2", "tp", "fsdp2+tp", "ddp", "none")
@@ -71,7 +71,12 @@ def parse(argv):
     ap.add_argument("--atol", type=float, help="absolute tolerance (default by dtype)")
     ap.add_argument("--json", metavar="PATH", help="also write the results as JSON")
     ap.add_argument("--keep", action="store_true", help="keep the run directory: rank logs and per-step states")
-    ap.add_argument("--config", metavar="PATH", help="TOML config file or --pyproject for pyproject.toml")
+    ap.add_argument(
+        "--config",
+        metavar="TOML",
+        help="defaults for these options from a TOML file, or from [tool.trainfuzz.check] in pyproject.toml; "
+        "flags given here win",
+    )
     ap.add_argument(
         "--tolerance-ignore",
         metavar="GLOB",
@@ -84,35 +89,18 @@ def parse(argv):
         action="append",
         help="per-tensor tolerance override, e.g. fc1.weight=1e-5/1e-7 (use multiple times)",
     )
+    config = ap.parse_known_args(argv)[0].config
+    if config:
+        options = {x.dest for x in ap._actions} - {"help", "setup", "config"}
+        try:
+            ap.set_defaults(**load_config(config, options))
+        except (OSError, ValueError) as e:  # tomllib.TOMLDecodeError is a ValueError
+            ap.error(f"--config {config}: {e}")
     a = ap.parse_args(argv)
-
-    # Load config file if specified, merge with CLI args
-    if a.config:
-        if a.config == "--pyproject":
-            file_config = load_pyproject_config()
-        else:
-            file_config = load_toml_config(a.config)
-
-        # Map config file keys to argparse attributes and merge
-        for key in [
-            "parallel", "ranks", "tp", "steps", "dtype", "clip", "max_norm", "checkpoint", "load_ranks",
-            "load_parallel", "seed", "timeout", "rtol", "atol", "keep",
-        ]:
-            config_val = file_config.get(key)
-            if config_val is not None:
-                current_val = getattr(a, key, None)
-                # CLI args override config file (only if not default)
-                if key == "keep":
-                    if not current_val:
-                        setattr(a, key, config_val)
-                elif current_val is None or current_val == (1.0 if key == "max_norm" else None):
-                    setattr(a, key, config_val)
-        # Handle list-based config
-        for key in ["tolerance_ignore", "per_tensor_tol"]:
-            config_val = file_config.get(key)
-            if config_val:
-                current_val = getattr(a, key, None) or []
-                setattr(a, key, current_val + (config_val if isinstance(config_val, list) else [config_val]))
+    for x in ap._actions:  # argparse checks choices on flags only, not on defaults from --config
+        v = getattr(a, x.dest, None)
+        if x.choices and v is not None and v not in x.choices:
+            ap.error(f"{x.option_strings[0]} {v}: choose from {', '.join(x.choices)}")
 
     pars = a.parallel.split(",")
     for p in pars:

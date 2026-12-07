@@ -158,6 +158,40 @@ def test_parse_defaults_and_lists():
     assert float(parse(["s.py", "--clip=-inf"]).clip) == -math.inf
 
 
+def test_config_file_sets_defaults_and_flags_win(tmp_path):
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text(
+        '[project]\nname = "x"\n\n[tool.trainfuzz.check]\nparallel = "fsdp2,tp"\nranks = 4\nsteps = 5\n'
+        'dtype = "f32"\nclip = "inf"\nkeep = true\ntolerance-ignore = ["*.bias"]\n'
+    )
+    a = parse(["s.py", "--config", str(pyproject)])
+    assert (a.parallel, a.ranks, a.steps, a.dtype, float(a.clip), a.keep) == (
+        ["fsdp2", "tp"],
+        4,
+        5,
+        "f32",
+        math.inf,
+        True,
+    )
+    assert a.tolerance_ignore == ["*.bias"]
+    a = parse(["s.py", "--config", str(pyproject), "--ranks", "2", "--parallel", "ddp", "--tolerance-ignore", "x"])
+    assert (a.parallel, a.ranks, a.steps) == (["ddp"], 2, 5) and a.tolerance_ignore == ["*.bias", "x"]
+    plain = tmp_path / "check.toml"
+    plain.write_text("steps = 7\n")
+    assert parse(["s.py", "--config", str(plain)]).steps == 7
+
+
+@pytest.mark.parametrize(
+    "toml", ["rankz = 4\n", 'dtype = "f16"\n', 'parallel = "fsdp3"\n', "ranks = 0\n", "steps = \n"]
+)
+def test_config_file_errors_exit_3(tmp_path, toml):
+    p = tmp_path / "check.toml"
+    p.write_text(toml)
+    with pytest.raises(SystemExit) as e:
+        parse(["s.py", "--config", str(p)])
+    assert e.value.code == EXIT["setup"]
+
+
 @pytest.mark.parametrize(
     "argv",
     [

@@ -5,9 +5,6 @@ import sys
 import tempfile
 
 import pytest
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
 
 from trainfuzz.check import Result, assert_matches, check
 

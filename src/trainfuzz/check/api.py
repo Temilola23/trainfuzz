@@ -56,9 +56,7 @@ def _load_setup_module(setup: str | type) -> Any:
             try:
                 return importlib.import_module(setup)
             except ImportError as e:
-                raise ValueError(
-                    f"setup '{setup}' is not a file path or importable module: {e}"
-                ) from e
+                raise ValueError(f"setup '{setup}' is not a file path or importable module: {e}") from e
     else:
         # Already a module or module-like object
         return setup
