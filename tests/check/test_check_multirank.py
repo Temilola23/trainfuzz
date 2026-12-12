@@ -283,6 +283,17 @@ def test_an_unused_parameter_breaks_the_checkpoint_load():  # examples/repros/dc
     assert all(x["phase"] == "load" and x["msg"].startswith(msg) for x in r["raised"]), r
 
 
+@pytest.mark.parametrize("par", ["fsdp2", "ddp"])
+def test_a_setup_with_only_build_model_matches(tmp_path, par):
+    p = tmp_path / "setup.py"
+    p.write_text(
+        "import torch.nn as nn\n\ndef build_model():\n"
+        "    return nn.Sequential(nn.Linear(8, 16), nn.ReLU(), nn.Linear(16, 4))\n"
+    )
+    r = check(str(p), "--ranks", "2", par=par)
+    assert r["status"] == "match", r
+
+
 def test_dropout_is_a_setup_error_before_any_rank_starts(tmp_path):
     p = tmp_path / "setup.py"
     src = open(os.path.join(EX, "mlp.py")).read()

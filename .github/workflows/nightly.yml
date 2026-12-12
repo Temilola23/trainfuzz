@@ -1,0 +1,36 @@
+name: nightly
+
+on:
+  schedule:
+    - cron: "0 0 * * *"  # Daily at midnight UTC
+  workflow_dispatch:
+
+jobs:
+  check-nightly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker image with nightly torch
+        run: |
+          docker build -t trainfuzz:nightly . \
+            --build-arg TORCH_SPEC="torch --index-url https://download.pytorch.org/whl/nightly/cpu"
+
+      - name: Run multirank check tests
+        run: |
+          docker run --rm --memory 6g --cpus 4 --shm-size 2g \
+            trainfuzz:nightly python -m pytest -m multirank tests/check -v
+
+      - name: Run known-bug examples with controls
+        run: |
+          docker run --rm --memory 6g --cpus 4 --shm-size 2g \
+            trainfuzz:nightly python -m pytest tests/check/test_check_known.py -v
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-logs
+          path: |
+            **/logs/
+            **/trainfuzz_check_*/

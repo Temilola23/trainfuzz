@@ -12,6 +12,7 @@ import signal
 import sys
 import tempfile
 
+from trainfuzz.check.config import load_config
 from trainfuzz.check.setup import SetupError
 
 PARALLEL = ("fsdp2", "tp", "fsdp2+tp", "ddp", "none")
@@ -70,7 +71,37 @@ def parse(argv):
     ap.add_argument("--atol", type=float, help="absolute tolerance (default by dtype)")
     ap.add_argument("--json", metavar="PATH", help="also write the results as JSON")
     ap.add_argument("--keep", action="store_true", help="keep the run directory: rank logs and per-step states")
+    ap.add_argument(
+        "--config",
+        metavar="TOML",
+        help="defaults for these options from a TOML file, or from [tool.trainfuzz.check] in pyproject.toml; "
+        "flags given here win",
+    )
+    ap.add_argument(
+        "--tolerance-ignore",
+        metavar="GLOB",
+        action="append",
+        help="tensor name glob pattern to ignore in comparison (use multiple times)",
+    )
+    ap.add_argument(
+        "--per-tensor-tol",
+        metavar="NAME=RTOL/ATOL",
+        action="append",
+        help="per-tensor tolerance override, e.g. fc1.weight=1e-5/1e-7 (use multiple times)",
+    )
+    config = ap.parse_known_args(argv)[0].config
+    if config:
+        options = {x.dest for x in ap._actions} - {"help", "setup", "config"}
+        try:
+            ap.set_defaults(**load_config(config, options))
+        except (OSError, ValueError) as e:  # tomllib.TOMLDecodeError is a ValueError
+            ap.error(f"--config {config}: {e}")
     a = ap.parse_args(argv)
+    for x in ap._actions:  # argparse checks choices on flags only, not on defaults from --config
+        v = getattr(a, x.dest, None)
+        if x.choices and v is not None and v not in x.choices:
+            ap.error(f"{x.option_strings[0]} {v}: choose from {', '.join(x.choices)}")
+
     pars = a.parallel.split(",")
     for p in pars:
         if p not in PARALLEL:
@@ -146,6 +177,8 @@ def run_check(c, say=print):
 
     try:
         setup = load_setup(c["setup"])
+        if setup.defaults:
+            say(f"  using defaults for: {', '.join(setup.defaults)}")
         infos = [
             validate(setup, c["seed"], DT[c["dtype"]], data_parallel(leg["par"], leg["ranks"], c["tp"]), leg["par"])
             for leg in legs(c)
@@ -160,7 +193,7 @@ def run_check(c, say=print):
         init, ref = train.reference(setup, tcfg, c["steps"])
     except Exception as e:
         return dict(status="setup", msg=f"the single-process run raised: {type(e).__name__}: {e}")
-    res = dict(status="match", rtol=rtol, atol=atol, steps=[], counts=compare.counts(ref[0]))
+    res = dict(status="match", rtol=rtol, atol=atol, steps=[], counts=compare.counts(ref[0]), defaults=setup.defaults)
     workdir = tempfile.mkdtemp(prefix="trainfuzz_check_", dir=os.environ.get("CK_ROOT") or None)
     res["dir"] = workdir
     # Gloo's own timeout must outlast the watchdog, or a rank waiting for one that raised reports a Gloo error
